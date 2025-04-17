@@ -32,48 +32,25 @@ def prepare_args():
     )
     return parser.parse_args()
 
-def load_videos(folder, subsample = 1):
-    video_frames = {}
-    for dirpath, _, filenames in os.walk(folder):
-        if folder != dirpath:
-            continue
+def display(frame, name, wait = 1):
+    h, w = frame.shape[:2]
+    small_w = 720
+    small_h = int(small_w * h / w)
+    small = cv2.resize(frame, (small_w, small_h))
+    cv2.imshow(name, small)
 
-        for filename in sorted(filenames):
-            if not filename.endswith(".mp4"):
-                continue
-            
-            video_path = os.path.join(dirpath, filename)
-            capture = cv2.VideoCapture(video_path)
-            logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
-
-            frames = []
-            count = 0
-            while True:
-                ret, frame = capture.read()
-                if not ret:
-                    break
-                count += 1
-                if count % subsample != 0:
-                    continue
-
-                frames.append(frame)
-
-            if frames:
-                video_frames[filename] = frames
-                logging.info(f"{video_path} is loaded, {count} frames are found, {len(frames)} are loaded.")
-
-            capture.release()
-
-    return video_frames
+    if cv2.waitKey(wait) & 0xFF == 27: # ESC to exit
+        exit(1)
 
 class RecursiveStitcher:
-    def __init__(self, filename, stitcher, batch_size):
+    def __init__(self, filename, stitcher, stitcher2, batch_size):
         if batch_size < 1:
             logging.error(f"Invalid {batch_size = }")
             exit(1)
 
         self.filename = filename
         self.stitcher = stitcher
+        self.stitcher2 = stitcher2
         self.batch_size = batch_size
         self.frame_list: List[Sequence[cv2.typing.MatLike]] = []
         self.frame_index: List[Sequence[int]] = [] # only for debug purpose
@@ -96,10 +73,15 @@ class RecursiveStitcher:
             if len(self.frame_list[level]) == self.batch_size:
                 end = self.frame_index[level][-1] + np.power(self.batch_size, level) - 1
                 logging.info(f"Stitching image {self.filename} at index {self.frame_index[level][0]}-{end}, {level = }")
-                status, pano = self.stitcher.stitch(self.frame_list[level])
+
+                stitcher = self.stitcher if level <= 1 else self.stitcher2
+                status, pano = stitcher.stitch(self.frame_list[level])
 
                 if status != cv2.Stitcher_OK:
                     logging.warning(f"Stitching failed for {end = } at {level = }. {status = }")
+                    return
+
+                display(pano, self.filename)
 
                 first_index = self.frame_index[level][0]
                 self.frame_list[level] = [] # To throw away those garbage from memory
@@ -120,7 +102,7 @@ class RecursiveStitcher:
         logging.debug(f"{self.frame_index = }")
         logging.debug(f"{remaining_index = }")
 
-        status, pano = self.stitcher.stitch(remaining_frame_in_order)
+        status, pano = self.stitcher2.stitch(remaining_frame_in_order)
 
         if status != cv2.Stitcher_OK:
             logging.warning(f"Stitching failed for final image of {self.filename}. {status = }")
@@ -130,7 +112,8 @@ class RecursiveStitcher:
 def main():
     args = prepare_args()
     logging.basicConfig(format=LOG_FORMAT, level=logging.DEBUG)
-    stitcher = cv2.Stitcher.create(cv2.STITCHER_PANORAMA)
+    stitcher = cv2.Stitcher.create(cv2.STITCHER_SCANS)
+    stitcher2 = cv2.Stitcher.create(cv2.STITCHER_PANORAMA)
 
     stitched_by_video = []
     for dirpath, _, filenames in os.walk(args.directory):
@@ -145,7 +128,7 @@ def main():
             capture = cv2.VideoCapture(video_path)
             logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
 
-            helper = RecursiveStitcher(filename, stitcher, args.batch_size)
+            helper = RecursiveStitcher(filename, stitcher, stitcher2, args.batch_size)
             logging.info(f"Start stitching for {filename}")
 
             index = 0
@@ -162,6 +145,9 @@ def main():
 
             stitched_by_video.append(helper.get_final())
 
+    if not stitched_by_video:
+        return
+
     pano = stitched_by_video[0]
     if len(stitched_by_video) > 1:
         status, pano = stitcher.stitch(stitched_by_video)
@@ -169,7 +155,11 @@ def main():
             logging.warning(f"Stitching failed for the final. {status = }")
 
     output_name = f"{args.output}"
+    if not output_name.endswith(".jpg"):
+        output_name += ".jpg"
 
     cv2.imwrite(output_name, pano)
+    cv2.namedWindow("final", cv2.WINDOW_NORMAL)
+    display(pano, "final", 0)
 
 main()
