@@ -30,6 +30,11 @@ def prepare_args():
         help="batch size in each stiching process",
         type=int
     )
+    parser.add_argument(
+        "-c", "--crop", action="store", default=1.0,
+        help="use only the cropped range to stitch",
+        type=float
+    )
     return parser.parse_args()
 
 def display(frame, name, wait = 1):
@@ -43,14 +48,13 @@ def display(frame, name, wait = 1):
         exit(1)
 
 class RecursiveStitcher:
-    def __init__(self, filename, stitcher, stitcher2, batch_size):
+    def __init__(self, filename, stitcher, batch_size):
         if batch_size < 1:
             logging.error(f"Invalid {batch_size = }")
             exit(1)
 
         self.filename = filename
         self.stitcher = stitcher
-        self.stitcher2 = stitcher2
         self.batch_size = batch_size
         self.frame_list: List[Sequence[cv2.typing.MatLike]] = []
         self.frame_index: List[Sequence[int]] = [] # only for debug purpose
@@ -71,15 +75,19 @@ class RecursiveStitcher:
             self.frame_list[level].append(frame)
             self.frame_index[level].append(raw_index)
             if len(self.frame_list[level]) == self.batch_size:
+                start = self.frame_index[level][0]
                 end = self.frame_index[level][-1] + np.power(self.batch_size, level) - 1
-                logging.info(f"Stitching image {self.filename} at index {self.frame_index[level][0]}-{end}, {level = }")
+                logging.info(f"Stitching image {self.filename} at index {start}-{end}, {level = }")
 
-                stitcher = self.stitcher if level <= 1 else self.stitcher2
-                status, pano = stitcher.stitch(self.frame_list[level])
+                self.stitcher.setPanoConfidenceThresh(1-level*0.1)
+                status, pano = self.stitcher.stitch(self.frame_list[level])
 
                 if status != cv2.Stitcher_OK:
                     logging.warning(f"Stitching failed for {end = } at {level = }. {status = }")
                     return
+
+                intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
+                cv2.imwrite(intermediate_file, pano)
 
                 display(pano, self.filename)
 
@@ -96,24 +104,46 @@ class RecursiveStitcher:
         logging.info(f"Generating result for {self.filename}")
         remaining_frame_in_order = []
         remaining_index = []
-        for level, frames in enumerate(reversed(self.frame_list)):
-            remaining_frame_in_order.extend(reversed(frames))
-            remaining_index.extend(reversed(self.frame_index[level]))
+        for level in range(len(self.frame_list)-1, 1, -1): # discard lower level
+            remaining_frame_in_order.extend(self.frame_list[level])
+            remaining_index.extend(self.frame_index[level])
+
         logging.debug(f"{self.frame_index = }")
         logging.debug(f"{remaining_index = }")
 
-        status, pano = self.stitcher2.stitch(remaining_frame_in_order)
+        pano = remaining_frame_in_order[0]
+        if len(remaining_frame_in_order) > 2:
+            self.stitcher.setPanoConfidenceThresh(0.8)
+            status, pano = self.stitcher.stitch(remaining_frame_in_order)
 
-        if status != cv2.Stitcher_OK:
-            logging.warning(f"Stitching failed for final image of {self.filename}. {status = }")
+            if status != cv2.Stitcher_OK:
+                logging.warning(f"Stitching failed for final image of {self.filename}. {status = }")
 
         return pano
+
+def preprocess(frame: cv2.typing.MatLike, crop_ratio: float = 1.0) -> cv2.typing.MatLike:
+    frame = crop(frame, crop_ratio)
+    frame = cv2.blur(frame, (3,3))
+
+    return frame
+
+def crop(frame: cv2.typing.MatLike, ratio: float = 1.0) -> cv2.typing.MatLike:
+    if ratio == 1.0:
+        return frame
+
+    h, w = frame.shape[:2]
+    w_left = int(w * (1.0 - ratio) / 2)
+    w_right = w - w_left
+    h_top = int(h * (1.0 - ratio) / 2)
+    h_bottom = h - h_top
+
+    return frame[h_top:h_bottom, w_left:w_right]
 
 def main():
     args = prepare_args()
     logging.basicConfig(format=LOG_FORMAT, level=logging.DEBUG)
     stitcher = cv2.Stitcher.create(cv2.STITCHER_SCANS)
-    stitcher2 = cv2.Stitcher.create(cv2.STITCHER_PANORAMA)
+    stitcher.setRegistrationResol(10)
 
     stitched_by_video = []
     for dirpath, _, filenames in os.walk(args.directory):
@@ -128,7 +158,7 @@ def main():
             capture = cv2.VideoCapture(video_path)
             logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
 
-            helper = RecursiveStitcher(filename, stitcher, stitcher2, args.batch_size)
+            helper = RecursiveStitcher(filename, stitcher, args.batch_size)
             logging.info(f"Start stitching for {filename}")
 
             index = 0
@@ -141,6 +171,7 @@ def main():
                 if index % args.subsample != 0:
                     continue
 
+                frame = preprocess(frame, args.crop)
                 helper.add_frame(frame)
 
             stitched_by_video.append(helper.get_final())
