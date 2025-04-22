@@ -21,12 +21,12 @@ def prepare_args():
         type=str
     )
     parser.add_argument(
-        "-s", "--subsample", action="store", default=1,
+        "-s", "--subsample", action="store", default=3,
         help="subsample to pick every n frame",
         type=int
     )
     parser.add_argument(
-        "-b", "--batch_size", action="store", default=5,
+        "-b", "--batch_size", action="store", default=4,
         help="batch size in each stiching process",
         type=int
     )
@@ -86,8 +86,8 @@ class RecursiveStitcher:
                     logging.warning(f"Stitching failed for {end = } at {level = }. {status = }")
                     return
 
-                intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
-                cv2.imwrite(intermediate_file, pano)
+                # intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
+                # cv2.imwrite(intermediate_file, pano)
 
                 display(pano, self.filename)
 
@@ -185,7 +185,7 @@ def main():
         if status != cv2.Stitcher_OK:
             logging.warning(f"Stitching failed for the final. {status = }")
 
-    output_name = f"{args.output}"
+    output_name = f"b{args.batch_size}_s{args.subsample}_crop{args.crop}_{args.output}"
     if not output_name.endswith(".jpg"):
         output_name += ".jpg"
 
