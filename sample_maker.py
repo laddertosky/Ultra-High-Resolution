@@ -54,7 +54,10 @@ class PathDrawer:
             elif event == cv2.EVENT_MOUSEMOVE and len(self.points) == index+1:
                 if self.drawing:
                     last_x, last_y = self.points[-1][-1]
-                    self.points[-1].append((x/w, y/h))
+                    split = 4
+                    for pos in range(split):
+                        self.points[-1].append((last_x + (x/w - last_x)/split * (1+pos), last_y + (y/h - last_y)/split * (1+pos)))
+
                     cv2.line(thumbnail, (int(last_x*w), int(last_y*h)), (x, y), (0, 0, 255), 5, -1)
                     cv2.imshow(window, thumbnail)
 
@@ -95,18 +98,18 @@ class PathDrawer:
             out = cv2.VideoWriter(output_filename, fourcc, fps, (w, h))
 
             rng = np.random.default_rng()
-            orientation = rng.integers(-10, 10)
+            orientation = rng.integers(-3, 3)
 
             for relative_x, relative_y in self.points[index]:
-                orientation += (rng.random() - 0.5) * 5
-                orientation = np.clip(orientation, -10, 10)
+                orientation += (rng.random() - 0.5) / 2
+                orientation = np.clip(orientation, -5, 5)
 
                 real_x = relative_x * raw_w
                 real_y = relative_y * raw_h
 
                 affine_matrix = cv2.getRotationMatrix2D((real_x, real_y), orientation, self.scale)
-                m31 = (rng.random() - 0.5) / 1e5
-                m32 = (rng.random() - 0.5) / 1e5
+                m31 = (rng.random() - 0.5) / 3e6
+                m32 = (rng.random() - 0.5) / 3e6
                 matrix = np.vstack([affine_matrix, [m31, m32, 1]]) # add small perspective warping
 
                 rotated = cv2.warpPerspective(self.image, matrix, (raw_w, raw_h))
@@ -119,7 +122,7 @@ class PathDrawer:
                 out.write(frame)
 
             out.release()
-            logging.info(f"Sample {index+1} for {self.input_filename} is saved as {output_filename}.")
+            logging.info(f"Sample {index+1} for {self.input_filename} is saved as {output_filename}, containing {len(self.points[index])} frames.")
 
 def main():
     args = prepare_args()
