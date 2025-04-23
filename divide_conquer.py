@@ -104,7 +104,7 @@ class RecursiveStitcher:
         logging.info(f"Generating result for {self.filename}")
         remaining_frame_in_order = []
         remaining_index = []
-        for level in range(len(self.frame_list)-1, 1, -1): # discard lower level
+        for level in range(len(self.frame_list)-1, -1, -1):
             remaining_frame_in_order.extend(self.frame_list[level])
             remaining_index.extend(self.frame_index[level])
 
