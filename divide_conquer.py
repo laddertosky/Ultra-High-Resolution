@@ -80,10 +80,13 @@ class RecursiveStitcher:
                 logging.info(f"Stitching image {self.filename} at index {start}-{end}, {level = }")
 
                 self.stitcher.setPanoConfidenceThresh(1-level*0.1)
-                status, pano = self.stitcher.stitch(self.frame_list[level])
-
-                if status != cv2.Stitcher_OK:
-                    logging.warning(f"Stitching failed for {end = } at {level = }. {status = }")
+                try:
+                    status, pano = self.stitcher.stitch(self.frame_list[level])
+                    if status != cv2.Stitcher_OK:
+                        logging.warning(f"Stitching failed for {end = } at {level = }. {status = }")
+                        return
+                except Exception as e:
+                    logging.warning(f"Runtime error during stitching: {e}")
                     return
 
                 # intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
@@ -114,12 +117,25 @@ class RecursiveStitcher:
         pano = remaining_frame_in_order[0]
         if len(remaining_frame_in_order) > 2:
             self.stitcher.setPanoConfidenceThresh(0.8)
-            status, pano = self.stitcher.stitch(remaining_frame_in_order)
 
-            if status != cv2.Stitcher_OK:
-                logging.warning(f"Stitching failed for final image of {self.filename}. {status = }")
+            while True:
+                try:
+                    status, pano = self.stitcher.stitch(remaining_frame_in_order)
+                    if status == cv2.Stitcher_OK:
+                        break
 
-        return pano
+                    logging.warning(f"Stitching failed for final image of {self.filename}. {status = }")
+
+                    if status == cv2.Stitcher_ERR_NEED_MORE_IMGS:
+                        logging.info(f"Stitching failed for final image of {self.filename}. Need more images, export all remaining frames to be merged with other video.")
+                        return remaining_frame_in_order
+
+                except Exception as e:
+                    # WARN: sometimes, knnmatch will throw error, the following approach might or might not solve the problem
+                    logging.warning(f"Get final with runtime error: {e}, try to remove the last images and try again.")
+                    remaining_frame_in_order.pop()
+
+        return [pano]
 
 def preprocess(frame: cv2.typing.MatLike, crop_ratio: float = 1.0) -> cv2.typing.MatLike:
     frame = crop(frame, crop_ratio) # maybe we can remove some outside portion which usually distorted by lens.
@@ -174,16 +190,25 @@ def main():
                 frame = preprocess(frame, args.crop)
                 helper.add_frame(frame)
 
-            stitched_by_video.append(helper.get_final())
+            stitched_by_video.extend(helper.get_final())
 
     if not stitched_by_video:
         return
 
     pano = stitched_by_video[0]
     if len(stitched_by_video) > 1:
-        status, pano = stitcher.stitch(stitched_by_video)
-        if status != cv2.Stitcher_OK:
-            logging.warning(f"Stitching failed for the final. {status = }")
+        # workaround for Stitcher_ERR_NEED_MORE_IMGS
+        while len(stitched_by_video) < 4:
+            stitched_by_video.append(stitched_by_video[-1])
+
+        try:
+            status, pano = stitcher.stitch(stitched_by_video)
+            if status != cv2.Stitcher_OK:
+                logging.warning(f"Stitching failed for the final. {status = }")
+                return
+        except Exception as e:
+            logging.warning(f"Runtime error during the final round: {e}")
+            return
 
     output_name = f"b{args.batch_size}_s{args.subsample}_crop{args.crop}_{args.output}"
     if not output_name.endswith(".jpg"):
