@@ -74,7 +74,7 @@ class RecursiveStitcher:
 
             self.frame_list[level].append(frame)
             self.frame_index[level].append(raw_index)
-            if len(self.frame_list[level]) == self.batch_size:
+            if len(self.frame_list[level]) >= self.batch_size:
                 start = self.frame_index[level][0]
                 end = self.frame_index[level][-1] + np.power(self.batch_size, level) - 1
                 logging.info(f"Stitching image {self.filename} at index {start}-{end}, {level = }")
@@ -122,8 +122,8 @@ class RecursiveStitcher:
         return pano
 
 def preprocess(frame: cv2.typing.MatLike, crop_ratio: float = 1.0) -> cv2.typing.MatLike:
-    frame = crop(frame, crop_ratio)
-    frame = cv2.blur(frame, (3,3))
+    frame = crop(frame, crop_ratio) # maybe we can remove some outside portion which usually distorted by lens.
+    # frame = cv2.blur(frame, (3,3)) # maybe we can prevent some moire pattern 
 
     return frame
 
