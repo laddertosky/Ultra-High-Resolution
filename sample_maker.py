@@ -58,7 +58,8 @@ class PathDrawer:
                     for pos in range(split):
                         self.points[-1].append((last_x + (x/w - last_x)/split * (1+pos), last_y + (y/h - last_y)/split * (1+pos)))
 
-                    cv2.line(thumbnail, (int(last_x*w), int(last_y*h)), (x, y), (0, 0, 255), 5, -1)
+                    cv2.line(thumbnail, (int(last_x*w), int(last_y*h)), (x, y), (0, 0, 255), 2, -1)
+                    cv2.circle(thumbnail, (x, y), 5, (0, 0, 255), -1)
                     cv2.imshow(window, thumbnail)
 
             elif event == cv2.EVENT_LBUTTONUP and len(self.points) == index+1:
@@ -107,6 +108,10 @@ class PathDrawer:
                 real_x = relative_x * raw_w
                 real_y = relative_y * raw_h
 
+                # handle out of bound
+                real_x = np.clip(real_x, w // 2, raw_w - w // 2)
+                real_y = np.clip(real_y, h // 2, raw_h - h // 2)
+
                 affine_matrix = cv2.getRotationMatrix2D((real_x, real_y), orientation, self.scale)
                 m31 = (rng.random() - 0.5) / 3e6
                 m32 = (rng.random() - 0.5) / 3e6
@@ -117,6 +122,7 @@ class PathDrawer:
 
                 # thumbnail = cv2.resize(frame, (w//3, h//3))
                 # cv2.imshow(f"thumbnail_{index+1}", thumbnail)
+                # cv2.imwrite(f"thumbnail_{index+1}.jpg", frame)
                 # cv2.waitKey(0)
 
                 out.write(frame)
