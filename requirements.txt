@@ -1,2 +1,6 @@
-numpy==2.2.4
+numpy
+torch
+torchvision
+scikit-image
+tensorboard
 opencv-python==4.11.0.86
