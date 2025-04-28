@@ -119,7 +119,7 @@ def main():
             logging.warning(f"Runtime error during the final round: {e}")
             return
 
-    output_name = f"b2_s{args.subsample}_crop{args.crop}_{args.output}"
+    output_name = f"b2_s{args.subsample}_crop{args.crop}_maxiter{args.max_iter}_{args.output}"
     if not output_name.endswith(".jpg"):
         output_name += ".jpg"
 
