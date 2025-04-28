@@ -34,7 +34,6 @@ class UDIS_Stitcher:
         self._load_warp_model(warp_model_path)
         self._load_composition_model(composition_model_path)
         self.warp_max_iter = warp_max_iter
-        self.count = 0
 
     def _load_warp_model(self, model_path: str):
         warp_checkpoint = torch.load(model_path)
@@ -116,7 +115,6 @@ class UDIS_Stitcher:
         image2_tensor = _to_tensor(images[1])
 
         mesh, rigid_mesh = self._finetune(image1_tensor, image2_tensor)
-        self.count += 1
 
         try:
             with torch.no_grad():
