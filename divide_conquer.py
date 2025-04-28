@@ -89,8 +89,8 @@ class RecursiveStitcher:
                     logging.warning(f"Runtime error during stitching: {e}")
                     return
 
-                intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
-                cv2.imwrite(intermediate_file, pano)
+                # intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
+                # cv2.imwrite(intermediate_file, pano)
 
                 display(pano, self.filename)
 
