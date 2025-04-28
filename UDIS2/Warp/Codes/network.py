@@ -1,18 +1,21 @@
-import torch
-import torch.nn as nn
-import utils.torch_DLT as torch_DLT
-import utils.torch_homo_transform as torch_homo_transform
-import utils.torch_tps_transform as torch_tps_transform
 import ssl
-import torch.nn.functional as F
+
 import cv2
 import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
 import torchvision.models as models
-
 import torchvision.transforms as T
+
+# FIXME: currently this will break when running test_other.py directly.
+from .utils import torch_DLT, torch_homo_transform, torch_tps_transform
+
 resize_512 = T.Resize((512,512))
 
-import grid_res
+# FIXME: currently this will break when running test_other.py directly.
+from . import grid_res
+
 grid_h = grid_res.GRID_H
 grid_w = grid_res.GRID_W
 
@@ -445,29 +448,29 @@ class Network(nn.Module):
                 m.bias.data.zero_()
 
         ssl._create_default_https_context = ssl._create_unverified_context
-        resnet50_model = models.resnet.resnet50(pretrained=True)
+        # resnet50_model = models.resnet.resnet50(pretrained=True)
+        resnet_model = models.resnet.resnet18(pretrained=True)
 
         if torch.cuda.is_available():
-            resnet50_model = resnet50_model.cuda()
-        self.feature_extractor_stage1, self.feature_extractor_stage2 = self.get_res50_FeatureMap(resnet50_model)
+            resnet_model = resnet_model.cuda()
+        self.feature_extractor_stage1, self.feature_extractor_stage2 = self.get_res_FeatureMap(resnet_model)
         #-----------------------------------------
 
-    def get_res50_FeatureMap(self, resnet50_model):
-
+    def get_res_FeatureMap(self, resnet_model):
         layers_list = []
 
-        layers_list.append(resnet50_model.conv1)
-        layers_list.append(resnet50_model.bn1)
-        layers_list.append(resnet50_model.relu)
-        layers_list.append(resnet50_model.maxpool)
-        layers_list.append(resnet50_model.layer1)
-        layers_list.append(resnet50_model.layer2)
+        layers_list.append(resnet_model.conv1)
+        layers_list.append(resnet_model.bn1)
+        layers_list.append(resnet_model.relu)
+        layers_list.append(resnet_model.maxpool)
+        layers_list.append(resnet_model.layer1)
+        layers_list.append(resnet_model.layer2)
 
         feature_extractor_stage1 = nn.Sequential(*layers_list)
 
-        feature_extractor_stage2 = nn.Sequential(resnet50_model.layer3)
+        feature_extractor_stage2 = nn.Sequential(resnet_model.layer3)
 
-        #layers_list.append(resnet50_model.layer3)
+        #layers_list.append(resnet_model.layer3)
 
         return feature_extractor_stage1, feature_extractor_stage2
 

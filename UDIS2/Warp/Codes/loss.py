@@ -1,8 +1,9 @@
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
-import grid_res
+# FIXME: currently this will break when running test_other.py directly.
+from . import grid_res
+
 grid_h = grid_res.GRID_H
 grid_w = grid_res.GRID_W
 

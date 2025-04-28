@@ -3,13 +3,11 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-
 def build_model(net, warp1_tensor, warp2_tensor, mask1_tensor, mask2_tensor):
-
     out  = net(warp1_tensor, warp2_tensor, mask1_tensor, mask2_tensor)
 
-    learned_mask1 = (mask1_tensor - mask1_tensor*mask2_tensor) + mask1_tensor*mask2_tensor*out
-    learned_mask2 = (mask2_tensor - mask1_tensor*mask2_tensor) + mask1_tensor*mask2_tensor*(1-out)
+    learned_mask1 = mask1_tensor - mask1_tensor*mask2_tensor * (1-out)
+    learned_mask2 = mask2_tensor - mask1_tensor*mask2_tensor * out
     stitched_image = (warp1_tensor+1.) * learned_mask1 + (warp2_tensor+1.)*learned_mask2 - 1.
 
     out_dict = {}

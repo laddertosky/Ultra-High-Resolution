@@ -1,0 +1,144 @@
+import logging
+
+import cv2
+import numpy as np
+import torch
+import torch.optim as optim
+import torchvision.transforms as T
+from torch.types import Tensor
+
+from UDIS2.Composition.Codes.network import Network as Composition_Network
+from UDIS2.Composition.Codes.network import build_model as Composition_run
+from UDIS2.Warp.Codes.loss import cal_lp_loss2 as Warp_lp_loss
+from UDIS2.Warp.Codes.network import Network as Warp_Network
+from UDIS2.Warp.Codes.network import build_new_ft_model as Warp_finetune
+from UDIS2.Warp.Codes.network import get_stitched_result as Warp_run
+
+Status_OK = 0
+Status_Fail = 4
+
+resize_512 = T.Resize((512,512))
+
+def _to_tensor(image: cv2.typing.MatLike) -> Tensor:
+    image = image.astype(dtype=np.float32)
+    image = (image / 127.5) - 1.0
+    image = np.transpose(image, [2, 0, 1])
+    tensor = torch.tensor(image).unsqueeze(0)
+    if torch.cuda.is_available():
+        tensor = tensor.cuda()
+    return tensor
+
+class UDIS_Stitcher:
+
+    def __init__(self, warp_model_path: str, composition_model_path: str, warp_max_iter: int):
+        self._load_warp_model(warp_model_path)
+        self._load_composition_model(composition_model_path)
+        self.warp_max_iter = warp_max_iter
+        self.count = 0
+
+    def _load_warp_model(self, model_path: str):
+        warp_checkpoint = torch.load(model_path)
+        self.warp_network = Warp_Network()
+        if torch.cuda.is_available():
+            self.warp_network = self.warp_network.cuda()
+
+        # define the optimizer and learning rate
+        self.warp_optimizer = optim.Adam(self.warp_network.parameters(), lr=1e-4, betas=(0.9, 0.999), eps=1e-08)  # default as 0.0001
+        self.warp_scheduler = optim.lr_scheduler.ExponentialLR(self.warp_optimizer, gamma=0.97)
+
+        self.warp_network.load_state_dict(warp_checkpoint['model'])
+        self.warp_optimizer.load_state_dict(warp_checkpoint['optimizer'])
+        self.warp_start_epoch = warp_checkpoint['epoch']
+        self.warp_scheduler.last_epoch = self.warp_start_epoch
+        self.warp_network.train()
+        logging.info(f"{model_path} is loaded as warping model.")
+
+    def _load_composition_model(self, model_path: str):
+        composition_checkpoint = torch.load(model_path)
+        self.composition_network = Composition_Network()
+        if torch.cuda.is_available():
+            self.composition_network = self.composition_network.cuda()
+
+        self.composition_network.load_state_dict(composition_checkpoint['model'])
+        self.composition_network.eval()
+        logging.info(f"{model_path} is loaded as composition model.")
+
+    def _finetune(self, image1_tensor: Tensor, image2_tensor: Tensor) -> tuple[Tensor, Tensor]:
+        loss_list = []
+        input1_tensor_512 = resize_512(image1_tensor)
+        input2_tensor_512 = resize_512(image2_tensor)
+        current_iter = 0
+
+        def _can_stop():
+            if current_iter >= self.warp_max_iter:
+                return True
+
+            if current_iter >= 4 and \
+                torch.abs(loss_list[current_iter-4]-loss_list[current_iter-3]) <= 1e-4 \
+                and torch.abs(loss_list[current_iter-3]-loss_list[current_iter-2]) <= 1e-4 \
+                and torch.abs(loss_list[current_iter-2]-loss_list[current_iter-1]) <= 1e-4:
+                return True
+
+            return False
+
+        while True:
+            self.warp_optimizer.zero_grad()
+            batch_out = Warp_finetune(self.warp_network, input1_tensor_512, input2_tensor_512)
+            warp_mesh = batch_out['warp_mesh']
+            warp_mesh_mask = batch_out['warp_mesh_mask']
+            rigid_mesh = batch_out['rigid_mesh']
+            mesh = batch_out['mesh']
+
+            total_loss = Warp_lp_loss(input1_tensor_512, warp_mesh, warp_mesh_mask)
+            total_loss.backward()
+            # clip the gradient
+            torch.nn.utils.clip_grad_norm_(self.warp_network.parameters(), max_norm=3, norm_type=2)
+            self.warp_optimizer.step()
+
+            if current_iter % 10 == 0:
+                logging.info("Training: Iteration[{:0>3}/{:0>3}] Total Loss: {:.4f} lr={:.8f}"
+                     .format(current_iter, self.warp_max_iter, total_loss, self.warp_optimizer.state_dict()['param_groups'][0]['lr']))
+
+            loss_list.append(total_loss)
+            current_iter += 1
+            self.warp_scheduler.step()
+
+            if _can_stop():
+                logging.info("Training: Iteration[{:0>3}/{:0>3}] Total Loss: {:.4f} lr={:.8f}"
+                     .format(current_iter, self.warp_max_iter, total_loss, self.warp_optimizer.state_dict()['param_groups'][0]['lr']))
+                return mesh, rigid_mesh
+
+    def stitch(self, images: list[cv2.typing.MatLike]) -> tuple[int, cv2.typing.MatLike]:
+        if len(images) != 2:
+            raise RuntimeError("Only support 2 images stitching.")
+
+        image1_tensor = _to_tensor(images[0])
+        image2_tensor = _to_tensor(images[1])
+
+        mesh, rigid_mesh = self._finetune(image1_tensor, image2_tensor)
+        self.count += 1
+
+        try:
+            with torch.no_grad():
+                warp_output = Warp_run(input1_tensor=image1_tensor, input2_tensor=image2_tensor, rigid_mesh=rigid_mesh, mesh=mesh)
+
+                # follow the conversion in loadingSingleData in Composition/Codes/test_other.py
+                warp1 = warp_output['warp1'].round_().div_(127.5).sub_(1.0)
+                warp2 = warp_output['warp2'].round_().div_(127.5).sub_(1.0)
+                mask1 = warp_output['mask1'].round_().div_(255.0)
+                mask2 = warp_output['mask2'].round_().div_(255.0)
+
+                composition_output = Composition_run(net=self.composition_network, warp1_tensor=warp1, warp2_tensor=warp2, mask1_tensor=mask1, mask2_tensor=mask2)
+                stitched = composition_output['stitched_image'][0].add_(1.0).mul_(127.5).round_().cpu().detach().numpy().transpose(1,2,0)
+
+                return Status_OK, stitched
+
+        except Exception as e:
+            logging.error(f"Exception caught: {e}")
+            import traceback
+            traceback.print_stack()
+            return Status_Fail, np.zeros_like(images[0])
+
+    def setPanoConfidenceThresh(self, _):
+        pass
+

@@ -89,8 +89,8 @@ class RecursiveStitcher:
                     logging.warning(f"Runtime error during stitching: {e}")
                     return
 
-                # intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
-                # cv2.imwrite(intermediate_file, pano)
+                intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
+                cv2.imwrite(intermediate_file, pano)
 
                 display(pano, self.filename)
 
@@ -114,17 +114,14 @@ class RecursiveStitcher:
         logging.debug(f"{self.frame_index = }")
         logging.debug(f"{remaining_index = }")
 
-        pano = remaining_frame_in_order[0]
         if len(remaining_frame_in_order) > 2:
             self.stitcher.setPanoConfidenceThresh(0.8)
 
-            while True:
+            while len(remaining_frame_in_order) >= self.batch_size:
                 try:
-                    status, pano = self.stitcher.stitch(remaining_frame_in_order)
-                    if status == cv2.Stitcher_OK:
-                        break
-
-                    logging.warning(f"Stitching failed for final image of {self.filename}. {status = }")
+                    status, pano = self.stitcher.stitch(remaining_frame_in_order[-self.batch_size:])
+                    remaining_frame_in_order = remaining_frame_in_order[:-self.batch_size]
+                    remaining_frame_in_order.append(pano)
 
                     if status == cv2.Stitcher_ERR_NEED_MORE_IMGS:
                         logging.info(f"Stitching failed for final image of {self.filename}. Need more images, export all remaining frames to be merged with other video.")
@@ -135,7 +132,7 @@ class RecursiveStitcher:
                     logging.warning(f"Get final with runtime error: {e}, try to remove the last images and try again.")
                     remaining_frame_in_order.pop()
 
-        return [pano]
+        return remaining_frame_in_order
 
 def preprocess(frame: cv2.typing.MatLike, crop_ratio: float = 1.0) -> cv2.typing.MatLike:
     frame = crop(frame, crop_ratio) # maybe we can remove some outside portion which usually distorted by lens.
@@ -218,4 +215,5 @@ def main():
     cv2.namedWindow("final", cv2.WINDOW_NORMAL)
     display(pano, "final", 0)
 
-main()
+if __name__ == "__main__":
+    main()
