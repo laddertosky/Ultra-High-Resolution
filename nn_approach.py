@@ -1,4 +1,5 @@
 import argparse
+import glob
 import logging
 import os
 
@@ -74,35 +75,29 @@ def main():
     stitcher = UDIS_Stitcher(args.warp_model_path, args.compostion_model_path, args.max_iter)
 
     stitched_by_video = []
-    for dirpath, _, filenames in os.walk(args.directory):
-        if args.directory != dirpath:
-            continue
 
-        for filename in sorted(filenames):
-            if not filename.endswith(".mp4"):
+    for filename in glob.iglob("*.mp4", root_dir=args.directory, recursive=False):
+        video_path = os.path.join(args.directory, filename)
+        capture = cv2.VideoCapture(video_path)
+        logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
+
+        helper = RecursiveStitcher(filename, stitcher, 2)
+        logging.info(f"Start stitching for {filename}")
+
+        index = 0
+        while True:
+            ret, frame = capture.read()
+            if not ret:
+                break
+
+            index += 1
+            if index % args.subsample != 0:
                 continue
-            
-            video_path = os.path.join(dirpath, filename)
-            capture = cv2.VideoCapture(video_path)
-            logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
 
-            helper = RecursiveStitcher(filename, stitcher, 2)
-            logging.info(f"Start stitching for {filename}")
+            frame = preprocess(frame, args.crop)
+            helper.add_frame(frame)
 
-            index = 0
-            while True:
-                ret, frame = capture.read()
-                if not ret:
-                    break
-
-                index += 1
-                if index % args.subsample != 0:
-                    continue
-
-                frame = preprocess(frame, args.crop)
-                helper.add_frame(frame)
-
-            stitched_by_video.extend(helper.get_final())
+        stitched_by_video.extend(helper.get_final())
 
     if not stitched_by_video:
         return
