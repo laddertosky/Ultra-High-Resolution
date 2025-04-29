@@ -39,7 +39,8 @@ class UDIS_Stitcher:
 
     def _load_warp_model(self):
         if self.warp_network is None:
-            warp_checkpoint = torch.load(self.warp_model_path)
+            map_location = None if torch.cuda.is_available() else "cpu"
+            warp_checkpoint = torch.load(self.warp_model_path, map_location=map_location)
             self.warp_network = Warp_Network()
             if torch.cuda.is_available():
                 self.warp_network = self.warp_network.cuda()
@@ -57,13 +58,15 @@ class UDIS_Stitcher:
             del self.warp_network
             del self.warp_optimizer
             del self.warp_scheduler
-            torch.cuda.empty_cache()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             logging.info("Warping model unloaded from memory.")
             self.warp_network = None
 
     def _load_composition_model(self):
         if self.composition_network is None:
-            composition_checkpoint = torch.load(self.composition_model_path)
+            map_location = None if torch.cuda.is_available() else "cpu"
+            composition_checkpoint = torch.load(self.composition_model_path, map_location=map_location)
             self.composition_network = Composition_Network()
             if torch.cuda.is_available():
                 self.composition_network = self.composition_network.cuda()
@@ -74,7 +77,8 @@ class UDIS_Stitcher:
     def _unload_composition_model(self):
         if self.composition_network is not None:
             del self.composition_network
-            torch.cuda.empty_cache()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             logging.info("Composition model unloaded from memory.")
             self.composition_network = None
 
@@ -148,7 +152,7 @@ class UDIS_Stitcher:
         except Exception as e:
             logging.error(f"Exception caught: {e}")
             import traceback
-            traceback.print_stack()
+            traceback.print_exc()
             return Status_Fail, np.zeros_like(images[0])
 
         finally:

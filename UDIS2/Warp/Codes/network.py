@@ -97,18 +97,27 @@ def get_norm_mesh(mesh, height, width):
 # it seems to do nothing to the performance
 def data_aug(img1, img2):
     # Randomly shift brightness
-    random_brightness = torch.randn(1).uniform_(0.7,1.3).cuda()
+    random_brightness = torch.randn(1).uniform_(0.7,1.3)
+    if torch.cuda.is_available():
+        random_brightness = random_brightness.cuda()
     img1_aug = img1 * random_brightness
-    random_brightness = torch.randn(1).uniform_(0.7,1.3).cuda()
+    random_brightness = torch.randn(1).uniform_(0.7,1.3)
+    if torch.cuda.is_available():
+        random_brightness = random_brightness.cuda()
     img2_aug = img2 * random_brightness
 
     # Randomly shift color
-    white = torch.ones([img1.size()[0], img1.size()[2], img1.size()[3]]).cuda()
-    random_colors = torch.randn(3).uniform_(0.7,1.3).cuda()
+    white = torch.ones([img1.size()[0], img1.size()[2], img1.size()[3]])
+    random_colors = torch.randn(3).uniform_(0.7,1.3)
+    if torch.cuda.is_available():
+        white = white.cuda()
+        random_colors = random_colors.cuda() 
     color_image = torch.stack([white * random_colors[i] for i in range(3)], axis=1)
     img1_aug  *= color_image
 
-    random_colors = torch.randn(3).uniform_(0.7,1.3).cuda()
+    random_colors = torch.randn(3).uniform_(0.7,1.3)
+    if torch.cuda.is_available():
+        random_colors = random_colors.cuda() 
     color_image = torch.stack([white * random_colors[i] for i in range(3)], axis=1)
     img2_aug  *= color_image
 
@@ -243,23 +252,36 @@ def get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh):
 
     ######################################
     width_max = torch.max(mesh[...,0])
-    width_max = torch.maximum(torch.tensor(img_w).cuda(), width_max)
+    img_w_tensor = torch.tensor(img_w)
+    img_h_tensor = torch.tensor(img_h)
+    zero_tensor = torch.tensor(0)
+
+    if torch.cuda.is_available():
+        img_w_tensor = img_w_tensor.cuda()
+        img_h_tensor = img_h_tensor.cuda()
+        zero_tensor = zero_tensor.cuda()
+
+    width_max = torch.maximum(img_w_tensor, width_max)
     width_min = torch.min(mesh[...,0])
-    width_min = torch.minimum(torch.tensor(0).cuda(), width_min)
+    width_min = torch.minimum(zero_tensor, width_min)
     height_max = torch.max(mesh[...,1])
-    height_max = torch.maximum(torch.tensor(img_h).cuda(), height_max)
+    height_max = torch.maximum(img_h_tensor, height_max)
     height_min = torch.min(mesh[...,1])
-    height_min = torch.minimum(torch.tensor(0).cuda(), height_min)
+    height_min = torch.minimum(zero_tensor, height_min)
 
     out_width = width_max - width_min
     out_height = height_max - height_min
     print(out_width)
     print(out_height)
 
-    warp1 = torch.zeros([batch_size, 3, out_height.int(), out_width.int()]).cuda()
+    warp1 = torch.zeros([batch_size, 3, out_height.int(), out_width.int()])
+    if torch.cuda.is_available():
+        warp1 = warp1.cuda()
     warp1[:,:, int(torch.abs(height_min)):int(torch.abs(height_min))+img_h,  int(torch.abs(width_min)):int(torch.abs(width_min))+img_w] = (input1_tensor+1)*127.5
 
-    mask1 = torch.zeros([batch_size, 3, out_height.int(), out_width.int()]).cuda()
+    mask1 = torch.zeros([batch_size, 3, out_height.int(), out_width.int()])
+    if torch.cuda.is_available():
+        mask1 = mask1.cuda()
     mask1[:,:, int(torch.abs(height_min)):int(torch.abs(height_min))+img_h,  int(torch.abs(width_min)):int(torch.abs(width_min))+img_w] = 255
 
     mask = torch.ones_like(input2_tensor)
@@ -314,13 +336,22 @@ def build_output_model(net, input1_tensor, input2_tensor):
     mesh = ini_mesh + mesh_motion
 
     width_max = torch.max(mesh[...,0])
-    width_max = torch.maximum(torch.tensor(img_w).cuda(), width_max)
+    img_w_tensor = torch.tensor(img_w)
+    img_h_tensor = torch.tensor(img_h)
+    zero_tensor = torch.tensor(0)
+
+    if torch.cuda.is_available():
+        img_w_tensor = img_w_tensor.cuda()
+        img_h_tensor = img_h_tensor.cuda()
+        zero_tensor = zero_tensor.cuda()
+
+    width_max = torch.maximum(img_w_tensor, width_max)
     width_min = torch.min(mesh[...,0])
-    width_min = torch.minimum(torch.tensor(0).cuda(), width_min)
+    width_min = torch.minimum(zero_tensor, width_min)
     height_max = torch.max(mesh[...,1])
-    height_max = torch.maximum(torch.tensor(img_h).cuda(), height_max)
+    height_max = torch.maximum(img_h_tensor, height_max)
     height_min = torch.min(mesh[...,1])
-    height_min = torch.minimum(torch.tensor(0).cuda(), height_min)
+    height_min = torch.minimum(zero_tensor, height_min)
 
     out_width = width_max - width_min
     out_height = height_max - height_min
@@ -350,7 +381,8 @@ def build_output_model(net, input1_tensor, input2_tensor):
 
     homo_output = torch_homo_transform.transformer(torch.cat((input1_tensor+1, mask), 1), I_mat, (out_height.int(), out_width.int()))
 
-    torch.cuda.empty_cache()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
     # get warped img2
     mesh_trans = torch.stack([mesh[...,0]-width_min, mesh[...,1]-height_min], 3)
     norm_rigid_mesh = get_norm_mesh(rigid_mesh, img_h, img_w)
