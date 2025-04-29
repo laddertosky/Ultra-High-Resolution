@@ -5,7 +5,7 @@ import os
 
 import cv2
 
-from divide_conquer import RecursiveStitcher, display
+from divide_conquer import LinearStitcher, RecursiveStitcher, display
 from udis2_adapter import Status_OK, UDIS_Stitcher
 
 LOG_FORMAT = "[%(asctime)s] [%(levelname)-7s] %(filename)s:%(lineno)d: %(message)s"
@@ -45,8 +45,13 @@ def prepare_args():
     )
     parser.add_argument(
         "-c", "--crop", action="store", default=1.0,
-        help="use only the cropped range to stitch",
+        help="Use only the cropped range to stitch",
         type=float
+    )
+    parser.add_argument(
+        "-l", "--linear", action="store", default=False,
+        help="Use linear stitching, otherwise, use divide_conquer approach",
+        type=bool
     )
     return parser.parse_args()
 
@@ -81,7 +86,7 @@ def main():
         capture = cv2.VideoCapture(video_path)
         logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
 
-        helper = RecursiveStitcher(filename, stitcher, 2)
+        helper = LinearStitcher(filename, stitcher) if args.linear else RecursiveStitcher(filename, stitcher, 2)
         logging.info(f"Start stitching for {filename}")
 
         index = 0

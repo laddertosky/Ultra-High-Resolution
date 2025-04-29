@@ -48,6 +48,33 @@ def display(frame, name, wait = 1):
     if cv2.waitKey(wait) & 0xFF == 27: # ESC to exit
         exit(1)
 
+class LinearStitcher:
+    def __init__(self, filename, stitcher):
+        self.filename = filename
+        self.stitcher = stitcher
+        self.last_frame = None
+        self.index = 0
+        logging.info("Using linear strategy")
+
+    def add_frame(self, frame: cv2.typing.MatLike):
+        self.index += 1
+        if self.last_frame is None:
+            self.last_frame = frame
+            return
+
+        try:
+            status, pano = self.stitcher.stitch([self.last_frame, frame])
+            if status != cv2.Stitcher_OK:
+                logging.warning(f"Stitching failed for {self.index-1}. {status = }")
+                return
+
+            self.last_frame = pano
+        except Exception as e:
+            logging.warning(f"Runtime error during stitching: {e}")
+
+    def get_final(self):
+        return [self.last_frame]
+
 class RecursiveStitcher:
     def __init__(self, filename, stitcher, batch_size):
         if batch_size < 1:
@@ -60,6 +87,7 @@ class RecursiveStitcher:
         self.frame_list: List[Sequence[cv2.typing.MatLike]] = []
         self.frame_index: List[Sequence[int]] = [] # only for debug purpose
         self.index = 0
+        logging.info("Using divide and conquer strategy")
 
     def add_frame(self, frame: cv2.typing.MatLike):
         '''
