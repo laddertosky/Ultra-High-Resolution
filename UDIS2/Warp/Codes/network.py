@@ -449,7 +449,7 @@ class Network(nn.Module):
 
         ssl._create_default_https_context = ssl._create_unverified_context
         # resnet50_model = models.resnet.resnet50(pretrained=True)
-        resnet_model = models.resnet.resnet18(pretrained=True)
+        resnet_model = models.resnet.resnet18(weights="DEFAULT") #models.resnet.resnet18(pretrained=True)
 
         if torch.cuda.is_available():
             resnet_model = resnet_model.cuda()

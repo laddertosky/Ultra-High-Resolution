@@ -31,38 +31,56 @@ def _to_tensor(image: cv2.typing.MatLike) -> Tensor:
 class UDIS_Stitcher:
 
     def __init__(self, warp_model_path: str, composition_model_path: str, warp_max_iter: int):
-        self._load_warp_model(warp_model_path)
-        self._load_composition_model(composition_model_path)
+        self.warp_model_path = warp_model_path
+        self.composition_model_path = composition_model_path
         self.warp_max_iter = warp_max_iter
+        self.warp_network = None
+        self.composition_network = None
 
-    def _load_warp_model(self, model_path: str):
-        warp_checkpoint = torch.load(model_path)
-        self.warp_network = Warp_Network()
-        if torch.cuda.is_available():
-            self.warp_network = self.warp_network.cuda()
+    def _load_warp_model(self):
+        if self.warp_network is None:
+            warp_checkpoint = torch.load(self.warp_model_path)
+            self.warp_network = Warp_Network()
+            if torch.cuda.is_available():
+                self.warp_network = self.warp_network.cuda()
+            self.warp_optimizer = optim.Adam(self.warp_network.parameters(), lr=1e-4, betas=(0.9, 0.999), eps=1e-08)
+            self.warp_scheduler = optim.lr_scheduler.ExponentialLR(self.warp_optimizer, gamma=0.97)
+            self.warp_network.load_state_dict(warp_checkpoint['model'])
+            self.warp_optimizer.load_state_dict(warp_checkpoint['optimizer'])
+            self.warp_start_epoch = warp_checkpoint['epoch']
+            self.warp_scheduler.last_epoch = self.warp_start_epoch
+            self.warp_network.train()
+            logging.info(f"{self.warp_model_path} is loaded as warping model.")
 
-        # define the optimizer and learning rate
-        self.warp_optimizer = optim.Adam(self.warp_network.parameters(), lr=1e-4, betas=(0.9, 0.999), eps=1e-08)  # default as 0.0001
-        self.warp_scheduler = optim.lr_scheduler.ExponentialLR(self.warp_optimizer, gamma=0.97)
+    def _unload_warp_model(self):
+        if self.warp_network is not None:
+            del self.warp_network
+            del self.warp_optimizer
+            del self.warp_scheduler
+            torch.cuda.empty_cache()
+            logging.info("Warping model unloaded from memory.")
+            self.warp_network = None
 
-        self.warp_network.load_state_dict(warp_checkpoint['model'])
-        self.warp_optimizer.load_state_dict(warp_checkpoint['optimizer'])
-        self.warp_start_epoch = warp_checkpoint['epoch']
-        self.warp_scheduler.last_epoch = self.warp_start_epoch
-        self.warp_network.train()
-        logging.info(f"{model_path} is loaded as warping model.")
+    def _load_composition_model(self):
+        if self.composition_network is None:
+            composition_checkpoint = torch.load(self.composition_model_path)
+            self.composition_network = Composition_Network()
+            if torch.cuda.is_available():
+                self.composition_network = self.composition_network.cuda()
+            self.composition_network.load_state_dict(composition_checkpoint['model'])
+            self.composition_network.eval()
+            logging.info(f"{self.composition_model_path} is loaded as composition model.")
 
-    def _load_composition_model(self, model_path: str):
-        composition_checkpoint = torch.load(model_path)
-        self.composition_network = Composition_Network()
-        if torch.cuda.is_available():
-            self.composition_network = self.composition_network.cuda()
+    def _unload_composition_model(self):
+        if self.composition_network is not None:
+            del self.composition_network
+            torch.cuda.empty_cache()
+            logging.info("Composition model unloaded from memory.")
+            self.composition_network = None
 
-        self.composition_network.load_state_dict(composition_checkpoint['model'])
-        self.composition_network.eval()
-        logging.info(f"{model_path} is loaded as composition model.")
 
     def _finetune(self, image1_tensor: Tensor, image2_tensor: Tensor) -> tuple[Tensor, Tensor]:
+        self._load_warp_model()  # Ensure warp model is loaded
         loss_list = []
         input1_tensor_512 = resize_512(image1_tensor)
         input2_tensor_512 = resize_512(image2_tensor)
@@ -71,13 +89,11 @@ class UDIS_Stitcher:
         def _can_stop():
             if current_iter >= self.warp_max_iter:
                 return True
-
             if current_iter >= 4 and \
                 torch.abs(loss_list[current_iter-4]-loss_list[current_iter-3]) <= 1e-4 \
                 and torch.abs(loss_list[current_iter-3]-loss_list[current_iter-2]) <= 1e-4 \
                 and torch.abs(loss_list[current_iter-2]-loss_list[current_iter-1]) <= 1e-4:
                 return True
-
             return False
 
         while True:
@@ -90,13 +106,12 @@ class UDIS_Stitcher:
 
             total_loss = Warp_lp_loss(input1_tensor_512, warp_mesh, warp_mesh_mask)
             total_loss.backward()
-            # clip the gradient
             torch.nn.utils.clip_grad_norm_(self.warp_network.parameters(), max_norm=3, norm_type=2)
             self.warp_optimizer.step()
 
             if current_iter % 10 == 0:
                 logging.info("Training: Iteration[{:0>3}/{:0>3}] Total Loss: {:.4f} lr={:.8f}"
-                     .format(current_iter, self.warp_max_iter, total_loss, self.warp_optimizer.state_dict()['param_groups'][0]['lr']))
+                             .format(current_iter, self.warp_max_iter, total_loss, self.warp_optimizer.state_dict()['param_groups'][0]['lr']))
 
             loss_list.append(total_loss)
             current_iter += 1
@@ -104,7 +119,7 @@ class UDIS_Stitcher:
 
             if _can_stop():
                 logging.info("Training: Iteration[{:0>3}/{:0>3}] Total Loss: {:.4f} lr={:.8f}"
-                     .format(current_iter, self.warp_max_iter, total_loss, self.warp_optimizer.state_dict()['param_groups'][0]['lr']))
+                             .format(current_iter, self.warp_max_iter, total_loss, self.warp_optimizer.state_dict()['param_groups'][0]['lr']))
                 return mesh, rigid_mesh
 
     def stitch(self, images: list[cv2.typing.MatLike]) -> tuple[int, cv2.typing.MatLike]:
@@ -114,21 +129,20 @@ class UDIS_Stitcher:
         image1_tensor = _to_tensor(images[0])
         image2_tensor = _to_tensor(images[1])
 
-        mesh, rigid_mesh = self._finetune(image1_tensor, image2_tensor)
-
         try:
+            mesh, rigid_mesh = self._finetune(image1_tensor, image2_tensor)
+            self._unload_warp_model()  # Unload warp model after finetuning
+
+            self._load_composition_model()  # Load composition model for stitching
             with torch.no_grad():
                 warp_output = Warp_run(input1_tensor=image1_tensor, input2_tensor=image2_tensor, rigid_mesh=rigid_mesh, mesh=mesh)
-
-                # follow the conversion in loadingSingleData in Composition/Codes/test_other.py
                 warp1 = warp_output['warp1'].round_().div_(127.5).sub_(1.0)
                 warp2 = warp_output['warp2'].round_().div_(127.5).sub_(1.0)
                 mask1 = warp_output['mask1'].round_().div_(255.0)
                 mask2 = warp_output['mask2'].round_().div_(255.0)
 
                 composition_output = Composition_run(net=self.composition_network, warp1_tensor=warp1, warp2_tensor=warp2, mask1_tensor=mask1, mask2_tensor=mask2)
-                stitched = composition_output['stitched_image'][0].add_(1.0).mul_(127.5).round_().cpu().detach().numpy().transpose(1,2,0)
-
+                stitched = composition_output['stitched_image'][0].add_(1.0).mul_(127.5).round_().cpu().detach().numpy().transpose(1, 2, 0)
                 return Status_OK, stitched
 
         except Exception as e:
@@ -136,6 +150,9 @@ class UDIS_Stitcher:
             import traceback
             traceback.print_stack()
             return Status_Fail, np.zeros_like(images[0])
+
+        finally:
+            self._unload_composition_model()  # Ensure composition model is unloaded
 
     def setPanoConfidenceThresh(self, _):
         pass
