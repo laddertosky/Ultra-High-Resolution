@@ -85,7 +85,7 @@ class UDIS_Stitcher:
             self.composition_network = None
 
 
-    def _finetune(self, image1_tensor: Tensor, image2_tensor: Tensor) -> tuple[Tensor, Tensor]:
+    def _finetune(self, image1_tensor: Tensor, image2_tensor: Tensor) -> tuple[Tensor, Tensor, float]:
         self._load_warp_model()  # Ensure warp model is loaded
         loss_list = []
         input1_tensor_512 = resize_512(image1_tensor)
@@ -93,6 +93,9 @@ class UDIS_Stitcher:
         current_iter = 0
 
         def _can_stop():
+            # good enough with pretrained model
+            if current_iter == 1 and loss_list[-1] <= 0.1: 
+                return True
             if current_iter >= self.warp_max_iter:
                 return True
             if current_iter >= 4 and \
@@ -126,7 +129,8 @@ class UDIS_Stitcher:
             if _can_stop():
                 logging.info("Training: Iteration[{:0>3}/{:0>3}] Total Loss: {:.4f} lr={:.8f}"
                              .format(current_iter, self.warp_max_iter, total_loss, self.warp_optimizer.state_dict()['param_groups'][0]['lr']))
-                return mesh, rigid_mesh
+
+                return mesh, rigid_mesh, total_loss.item()
 
     def stitch(self, images: list[cv2.typing.MatLike]) -> tuple[int, cv2.typing.MatLike]:
         if len(images) != 2:
@@ -136,8 +140,9 @@ class UDIS_Stitcher:
         image2_tensor = _to_tensor(images[1])
 
         try:
-            mesh, rigid_mesh = self._finetune(image1_tensor, image2_tensor)
-            self._unload_warp_model()  # Unload warp model after finetuning
+            mesh, rigid_mesh, final_loss = self._finetune(image1_tensor, image2_tensor)
+            if final_loss > 0.1:
+                return Status_LossTooHigh, np.zeros_like(images[0])
 
             self._load_composition_model()  # Load composition model for stitching
             with torch.no_grad():
