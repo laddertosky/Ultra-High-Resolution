@@ -32,12 +32,13 @@ def _to_tensor(image: cv2.typing.MatLike) -> Tensor:
 
 class UDIS_Stitcher:
 
-    def __init__(self, warp_model_path: str, composition_model_path: str, warp_max_iter: int):
+    def __init__(self, warp_model_path: str, composition_model_path: str, warp_max_iter: int, loss_threshold: float):
         self.warp_model_path = warp_model_path
         self.composition_model_path = composition_model_path
         self.warp_max_iter = warp_max_iter
         self.warp_network = None
         self.composition_network = None
+        self.loss_threshold = loss_threshold
 
     def _load_warp_model(self):
         if self.warp_network is None:
@@ -95,7 +96,7 @@ class UDIS_Stitcher:
 
         def _can_stop():
             # good enough with pretrained model
-            if current_iter == 1 and loss_list[-1] <= 0.1: 
+            if current_iter == 1 and loss_list[-1] <= self.loss_threshold: 
                 return True
             if current_iter >= self.warp_max_iter:
                 return True
@@ -142,7 +143,7 @@ class UDIS_Stitcher:
 
         try:
             mesh, rigid_mesh, final_loss = self._finetune(image1_tensor, image2_tensor)
-            if final_loss > 0.1:
+            if final_loss > self.loss_threshold:
                 return Status_LossTooHigh, np.zeros_like(images[0])
 
             self._load_composition_model()  # Load composition model for stitching

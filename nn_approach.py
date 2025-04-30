@@ -24,7 +24,7 @@ def prepare_args():
         type=str
     )
     parser.add_argument(
-        "-s", "--subsample", action="store", default=30,
+        "-s", "--subsample", action="store", default=15,
         help="Subsample to pick every n frame",
         type=int
     )
@@ -49,8 +49,14 @@ def prepare_args():
         type=float
     )
     parser.add_argument(
-        "-r", "--recursive", action="store_true",
-        help="Use divide_conquer stitching, otherwise, use linear approach",
+        "-l", "--loss_threshold", action="store", default=0.2,
+        help="The maximum acceptable warping model threshold",
+        type=float
+    )
+    parser.add_argument(
+        "-t", "--strategy", action="store", default=1,
+        help="Use 1 for divide_conquer stitching, otherwise, use linear approach",
+        type=int
     )
     return parser.parse_args()
 
@@ -76,7 +82,7 @@ def main():
     args = prepare_args()
     logging.basicConfig(format=LOG_FORMAT, level=logging.DEBUG)
     logging.info(f"{args = }")
-    stitcher = UDIS_Stitcher(args.warp_model_path, args.composition_model_path, args.max_iter)
+    stitcher = UDIS_Stitcher(args.warp_model_path, args.composition_model_path, args.max_iter, args.loss_threshold)
 
     stitched_by_video = []
 
@@ -85,7 +91,7 @@ def main():
         capture = cv2.VideoCapture(video_path)
         logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
 
-        helper = RecursiveStitcher(filename, stitcher, 2) if args.recursive else LinearStitcher(filename, stitcher) 
+        helper = RecursiveStitcher(filename, stitcher, 2) if args.strategy == 1 else LinearStitcher(filename, stitcher) 
         logging.info(f"Start stitching for {filename}")
 
         index = 0
@@ -121,7 +127,7 @@ def main():
             logging.warning(f"Runtime error during the final round: {e}")
             return
 
-    output_name = f"b2_s{args.subsample}_crop{args.crop}_maxiter{args.max_iter}_{args.output}"
+    output_name = f"b2_s{args.subsample}_crop{args.crop}_maxiter{args.max_iter}_lossthres{args.loss_threshold}_{'recursive' if args.strategy == 1 else 'linear'}_{args.output}"
     if not output_name.endswith(".jpg"):
         output_name += ".jpg"
 
