@@ -2,7 +2,7 @@ import argparse
 import glob
 import logging
 import os
-from typing import List, Sequence
+from typing import List
 
 import cv2
 import numpy as np
@@ -38,11 +38,11 @@ def prepare_args():
     )
     return parser.parse_args()
 
-def display(frame, name, wait = 1):
+def display(frame, name, wait = 100):
     h, w = frame.shape[:2]
     small_w = 720
     small_h = int(small_w * h / w)
-    small = cv2.resize(frame, (small_w, small_h))
+    small = cv2.resize(frame, (small_w, small_h)).astype(np.uint8)
     cv2.imshow(name, small)
 
     if cv2.waitKey(wait) & 0xFF == 27: # ESC to exit
@@ -68,6 +68,11 @@ class LinearStitcher:
                 logging.warning(f"Stitching failed for {self.index-1}. {status = }")
                 return
 
+            intermediate_file = f"{self.filename}_{self.index-1}.jpg"
+            cv2.imwrite(intermediate_file, pano)
+            display(pano, self.filename)
+
+            logging.info(f"Stitching completed for {self.index-1}.")
             self.last_frame = pano
         except Exception as e:
             logging.warning(f"Runtime error during stitching: {e}")
@@ -120,9 +125,8 @@ class RecursiveStitcher:
                     logging.warning(f"Runtime error during stitching: {e}")
                     return
 
-                # intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
-                # cv2.imwrite(intermediate_file, pano)
-
+                intermediate_file = f"{self.filename}_{start}-{end}_level{level}.jpg"
+                cv2.imwrite(intermediate_file, pano)
                 display(pano, self.filename)
 
                 first_index = self.frame_index[level][0]
