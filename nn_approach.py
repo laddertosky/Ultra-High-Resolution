@@ -34,7 +34,7 @@ def prepare_args():
         type=str
     )
     parser.add_argument(
-        "--compostion_model_path", action="store", default=os.path.join(os.path.curdir, "UDIS2/Composition/model/epoch050_model.pth"),
+        "-p", "--composition_model_path", action="store", default=os.path.join(os.path.curdir, "UDIS2/Composition/model/epoch050_model.pth"),
         help="Path to composition model",
         type=str
     )
@@ -76,7 +76,7 @@ def main():
     args = prepare_args()
     logging.basicConfig(format=LOG_FORMAT, level=logging.DEBUG)
     logging.info(f"{args = }")
-    stitcher = UDIS_Stitcher(args.warp_model_path, args.compostion_model_path, args.max_iter)
+    stitcher = UDIS_Stitcher(args.warp_model_path, args.composition_model_path, args.max_iter)
 
     stitched_by_video = []
 
