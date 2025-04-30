@@ -146,7 +146,7 @@ class UDIS_Stitcher:
 
             self._load_composition_model()  # Load composition model for stitching
             with torch.no_grad():
-                warp_output = Warp_run(input1_tensor=image1_tensor, input2_tensor=image2_tensor, rigid_mesh=rigid_mesh, mesh=mesh)
+                warp_output = Warp_run(input1_tensor=image1_tensor, input2_tensor=image2_tensor, rigid_mesh=rigid_mesh, mesh=mesh, draw=False)
                 if warp_output is None:
                     return Status_BadOutputSize, np.zeros_like(images[0])
 

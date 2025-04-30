@@ -245,7 +245,7 @@ def build_new_ft_model(net, input1_tensor, input2_tensor):
     return out_dict
 
 # for train_ft.py
-def get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh):
+def get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh, draw = True):
     batch_size, _, img_h, img_w = input1_tensor.size()
 
     rigid_mesh = torch.stack([rigid_mesh[...,0]*img_w/512, rigid_mesh[...,1]*img_h/512], 3)
@@ -302,12 +302,15 @@ def get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh):
     warp2 = stitch_tps_out[:,0:3,:,:]*127.5
     mask2 = stitch_tps_out[:,3:6,:,:]*255
 
-    stitched = warp1*(warp1/(warp1+warp2+1e-6)) + warp2*(warp2/(warp1+warp2+1e-6))
-
-    stitched_mesh = draw_mesh_on_warp(stitched[0].cpu().detach().numpy().transpose(1,2,0), mesh_trans[0].cpu().detach().numpy())
-
     out_dict = {}
-    out_dict.update(warp1 = warp1, mask1 = mask1, warp2 = warp2, mask2 = mask2, stitched = stitched, stitched_mesh = stitched_mesh)
+    out_dict.update(warp1 = warp1, mask1 = mask1, warp2 = warp2, mask2 = mask2)
+
+    if draw:
+        stitched = warp1*(warp1/(warp1+warp2+1e-6)) + warp2*(warp2/(warp1+warp2+1e-6))
+
+        stitched_mesh = draw_mesh_on_warp(stitched[0].detach().numpy().transpose(1,2,0), mesh_trans[0].detach().numpy())
+
+        out_dict.update(stitched_mesh = stitched_mesh, stitched = stitched)
 
     return out_dict
 
