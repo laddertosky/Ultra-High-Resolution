@@ -1,3 +1,4 @@
+import logging
 import ssl
 
 import cv2
@@ -271,8 +272,12 @@ def get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh):
 
     out_width = width_max - width_min
     out_height = height_max - height_min
-    print(out_width)
-    print(out_height)
+    logging.debug(f"{out_width = }")
+    logging.debug(f"{out_height = }")
+    if out_height/img_h > 2 or out_width/img_w > 2:
+        # it is not possible to stitch two images to create a output image doubling any side
+        logging.warning(f"Warping with bad output resolution ({out_width.item()} x {out_height.item()}), skip to prevent OOM!")
+        return None
 
     warp1 = torch.zeros([batch_size, 3, out_height.int(), out_width.int()])
     if torch.cuda.is_available():

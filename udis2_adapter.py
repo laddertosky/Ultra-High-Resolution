@@ -15,7 +15,9 @@ from UDIS2.Warp.Codes.network import build_new_ft_model as Warp_finetune
 from UDIS2.Warp.Codes.network import get_stitched_result as Warp_run
 
 Status_OK = 0
-Status_Fail = 4
+Status_LossTooHigh = 4
+Status_BadOutputSize = 5
+Status_UnknownError = 6
 
 resize_512 = T.Resize((512,512))
 
@@ -140,6 +142,9 @@ class UDIS_Stitcher:
             self._load_composition_model()  # Load composition model for stitching
             with torch.no_grad():
                 warp_output = Warp_run(input1_tensor=image1_tensor, input2_tensor=image2_tensor, rigid_mesh=rigid_mesh, mesh=mesh)
+                if warp_output is None:
+                    return Status_BadOutputSize, np.zeros_like(images[0])
+
                 warp1 = warp_output['warp1'].round_().div_(127.5).sub_(1.0)
                 warp2 = warp_output['warp2'].round_().div_(127.5).sub_(1.0)
                 mask1 = warp_output['mask1'].round_().div_(255.0)
@@ -153,7 +158,7 @@ class UDIS_Stitcher:
             logging.error(f"Exception caught: {e}")
             import traceback
             traceback.print_exc()
-            return Status_Fail, np.zeros_like(images[0])
+            return Status_UnknownError, np.zeros_like(images[0])
 
         finally:
             self._unload_composition_model()  # Ensure composition model is unloaded

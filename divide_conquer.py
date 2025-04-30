@@ -84,8 +84,8 @@ class RecursiveStitcher:
         self.filename = filename
         self.stitcher = stitcher
         self.batch_size = batch_size
-        self.frame_list: List[Sequence[cv2.typing.MatLike]] = []
-        self.frame_index: List[Sequence[int]] = [] # only for debug purpose
+        self.frame_list: List[List[cv2.typing.MatLike]] = []
+        self.frame_index: List[List[int]] = [] # only for debug purpose
         self.index = 0
         logging.info("Using divide and conquer strategy")
 
@@ -113,6 +113,8 @@ class RecursiveStitcher:
                     status, pano = self.stitcher.stitch(self.frame_list[level])
                     if status != cv2.Stitcher_OK:
                         logging.warning(f"Stitching failed for {end = } at {level = }. {status = }")
+                        self.frame_list[level].pop()
+                        self.frame_index[level].pop()
                         return
                 except Exception as e:
                     logging.warning(f"Runtime error during stitching: {e}")
