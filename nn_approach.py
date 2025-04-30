@@ -49,9 +49,8 @@ def prepare_args():
         type=float
     )
     parser.add_argument(
-        "-l", "--linear", action="store", default=False,
-        help="Use linear stitching, otherwise, use divide_conquer approach",
-        type=bool
+        "-r", "--recursive", action="store_true",
+        help="Use divide_conquer stitching, otherwise, use linear approach",
     )
     return parser.parse_args()
 
@@ -86,7 +85,7 @@ def main():
         capture = cv2.VideoCapture(video_path)
         logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
 
-        helper = LinearStitcher(filename, stitcher) if args.linear else RecursiveStitcher(filename, stitcher, 2)
+        helper = RecursiveStitcher(filename, stitcher, 2) if args.recursive else LinearStitcher(filename, stitcher) 
         logging.info(f"Start stitching for {filename}")
 
         index = 0
