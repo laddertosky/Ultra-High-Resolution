@@ -86,6 +86,7 @@ class UDIS_Stitcher:
 
 
     def _finetune(self, image1_tensor: Tensor, image2_tensor: Tensor) -> tuple[Tensor, Tensor, float]:
+        self._unload_warp_model()
         self._load_warp_model()  # Ensure warp model is loaded
         loss_list = []
         input1_tensor_512 = resize_512(image1_tensor)
