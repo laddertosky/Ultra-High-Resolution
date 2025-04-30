@@ -104,14 +104,17 @@ def main():
         stitched_by_video.extend(helper.get_final())
 
     if not stitched_by_video:
+        logging.error(f"Nothing is generated. Execution failed. {len(stitched_by_video)}")
         return
 
     while len(stitched_by_video) > 1:
         try:
             status, last = stitcher.stitch(stitched_by_video[-2:])
             if status != Status_OK:
-                logging.warning(f"Stitching failed for the final. {status = }")
-                return
+                logging.warning(f"Stitching failed for the final. {status = }, skip the last one and try again if possible")
+                stitched_by_video.pop()
+                continue
+
             stitched_by_video = stitched_by_video[:-2]
             stitched_by_video.append(last)
         except Exception as e:

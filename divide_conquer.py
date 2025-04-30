@@ -149,18 +149,23 @@ class RecursiveStitcher:
         logging.debug(f"{self.frame_index = }")
         logging.debug(f"{remaining_index = }")
 
-        if len(remaining_frame_in_order) > 2:
+        if len(remaining_frame_in_order) >= min(3, self.batch_size):
             self.stitcher.setPanoConfidenceThresh(0.8)
 
             while len(remaining_frame_in_order) >= self.batch_size:
                 try:
                     status, pano = self.stitcher.stitch(remaining_frame_in_order[-self.batch_size:])
-                    remaining_frame_in_order = remaining_frame_in_order[:-self.batch_size]
-                    remaining_frame_in_order.append(pano)
 
                     if status == cv2.Stitcher_ERR_NEED_MORE_IMGS:
                         logging.info(f"Stitching failed for final image of {self.filename}. Need more images, export all remaining frames to be merged with other video.")
                         return remaining_frame_in_order
+                    
+                    if status == cv2.Stitcher_OK:
+                        remaining_frame_in_order = remaining_frame_in_order[:-self.batch_size]
+                        remaining_frame_in_order.append(pano)
+                    else:
+                        logging.warning(f"Stitching failed for final image of {self.filename}, {status = }, skip the last one if possible.")
+                        remaining_frame_in_order.pop()
 
                 except Exception as e:
                     # WARN: sometimes, knnmatch will throw error, the following approach might or might not solve the problem
