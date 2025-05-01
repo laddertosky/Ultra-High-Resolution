@@ -1,6 +1,7 @@
 import logging
 
 import cv2
+import random
 import numpy as np
 import torch
 import torch.optim as optim
@@ -32,13 +33,14 @@ def _to_tensor(image: cv2.typing.MatLike) -> Tensor:
 
 class UDIS_Stitcher:
 
-    def __init__(self, warp_model_path: str, composition_model_path: str, warp_max_iter: int, loss_threshold: float):
+    def __init__(self, warp_model_path: str, composition_model_path: str, warp_max_iter: int, loss_threshold: float, apply_perturbation: bool):
         self.warp_model_path = warp_model_path
         self.composition_model_path = composition_model_path
         self.warp_max_iter = warp_max_iter
         self.warp_network = None
         self.composition_network = None
         self.loss_threshold = loss_threshold
+        self.apply_perturbation = apply_perturbation
 
     def _load_warp_model(self):
         if self.warp_network is None:
@@ -134,12 +136,37 @@ class UDIS_Stitcher:
 
                 return mesh, rigid_mesh, total_loss.item()
 
+    def _apply_perturbation(self, image: cv2.Mat, perturb=0.05) -> cv2.Mat:
+        height, width = image.shape[:2]
+        
+        random_skew = random.uniform(-perturb, perturb)
+        random_trans = random.uniform(0, 5)
+        # perturbation matrix
+        perturbation_matrix = np.array([
+            [1, random_skew, random_trans],  # slight skew and shift in x
+            [random_skew, 1, random_trans],  # slight skew and shift in y
+            [0, 0, 1]
+        ], dtype=np.float32)
+        
+        # apply warp perspective
+        perturbed_image = cv2.warpPerspective(
+            image, 
+            perturbation_matrix, 
+            (width, height), 
+            flags=cv2.INTER_LINEAR, 
+            borderMode=cv2.BORDER_CONSTANT, 
+            borderValue=(0, 0, 0)  # Background color if outside boundaries
+        )
+        return perturbed_image
+
+
     def stitch(self, images: list[cv2.typing.MatLike]) -> tuple[int, cv2.typing.MatLike]:
         if len(images) != 2:
             raise RuntimeError("Only support 2 images stitching.")
 
         image1_tensor = _to_tensor(images[0])
-        image2_tensor = _to_tensor(images[1])
+        image2_tensor = None
+        image2_tensor = _to_tensor(self._apply_perturbation(images[1])) if self.apply_perturbation else _to_tensor(images[1])
 
         try:
             mesh, rigid_mesh, final_loss = self._finetune(image1_tensor, image2_tensor)
