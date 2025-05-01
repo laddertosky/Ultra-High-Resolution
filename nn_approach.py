@@ -49,9 +49,14 @@ def prepare_args():
         type=float
     )
     parser.add_argument(
-        "-l", "--loss_threshold", action="store", default=0.2,
+        "-l", "--loss_threshold", action="store", default=0.05,
         help="The maximum acceptable warping model threshold",
         type=float
+    )
+    parser.add_argument(
+        "-a", "--apply_perturbation", action="store", default=False,
+        help="Whether to apply warp perturbation on target image to stitch",
+        type=bool
     )
     parser.add_argument(
         "-t", "--strategy", action="store", default=1,
@@ -82,7 +87,7 @@ def main():
     args = prepare_args()
     logging.basicConfig(format=LOG_FORMAT, level=logging.DEBUG)
     logging.info(f"{args = }")
-    stitcher = UDIS_Stitcher(args.warp_model_path, args.composition_model_path, args.max_iter, args.loss_threshold)
+    stitcher = UDIS_Stitcher(args.warp_model_path, args.composition_model_path, args.max_iter, args.loss_threshold, args.apply_perturbation)
 
     stitched_by_video = []
 
