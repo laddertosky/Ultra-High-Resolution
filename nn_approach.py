@@ -54,9 +54,8 @@ def prepare_args():
         type=float
     )
     parser.add_argument(
-        "-a", "--apply_perturbation", action="store", default=False,
+        "-a", "--apply_perturbation", action="store_true",
         help="Whether to apply warp perturbation on target image to stitch",
-        type=bool
     )
     parser.add_argument(
         "-t", "--strategy", action="store", default=1,
