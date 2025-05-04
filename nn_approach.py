@@ -5,8 +5,9 @@ import os
 
 import cv2
 
-from divide_conquer import LinearStitcher, RecursiveStitcher, display
+from strategy import LinearStrategy, RecursiveStrategy
 from udis2_adapter import Status_OK, UDIS_Stitcher
+from utils import display
 
 LOG_FORMAT = "[%(asctime)s] [%(levelname)-7s] %(filename)s:%(lineno)d: %(message)s"
 
@@ -95,7 +96,7 @@ def main():
         capture = cv2.VideoCapture(video_path)
         logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
 
-        helper = RecursiveStitcher(filename, stitcher, 2) if args.strategy == 1 else LinearStitcher(filename, stitcher) 
+        helper = RecursiveStrategy(filename, stitcher, 2) if args.strategy == 1 else LinearStrategy(filename, stitcher) 
         logging.info(f"Start stitching for {filename}")
 
         index = 0

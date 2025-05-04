@@ -1,7 +1,7 @@
 import logging
+import random
 
 import cv2
-import random
 import numpy as np
 import torch
 import torch.optim as optim
@@ -136,7 +136,7 @@ class UDIS_Stitcher:
 
                 return mesh, rigid_mesh, total_loss.item()
 
-    def _apply_perturbation(self, image: cv2.Mat, perturb=0.05) -> cv2.Mat:
+    def _apply_perturbation(self, image: cv2.typing.MatLike, perturb=0.05) -> cv2.typing.MatLike:
         height, width = image.shape[:2]
         
         random_skew = random.uniform(-perturb, perturb)
