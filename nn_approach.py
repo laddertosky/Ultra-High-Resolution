@@ -138,6 +138,7 @@ def main():
     cv2.imwrite(output_name, stitched_by_video[0])
     cv2.namedWindow("final", cv2.WINDOW_NORMAL)
     display(stitched_by_video[0], "final", 0)
+    logging.info(f"Final output is saved as {output_name}.")
 
 if __name__ == "__main__":
     main()

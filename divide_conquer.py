@@ -27,7 +27,7 @@ def prepare_args():
         type=int
     )
     parser.add_argument(
-        "-b", "--batch_size", action="store", default=4,
+        "-b", "--batch_size", action="store", default=8,
         help="batch size in each stiching process",
         type=int
     )
@@ -113,7 +113,7 @@ class RecursiveStitcher:
                 end = self.frame_index[level][-1] + np.power(self.batch_size, level) - 1
                 logging.info(f"Stitching image {self.filename} at index {start}-{end}, {level = }")
 
-                self.stitcher.setPanoConfidenceThresh(1-level*0.1)
+                self.stitcher.setPanoConfidenceThresh(1.2-level*0.1)
                 try:
                     status, pano = self.stitcher.stitch(self.frame_list[level])
                     if status != cv2.Stitcher_OK:
@@ -150,7 +150,7 @@ class RecursiveStitcher:
         logging.debug(f"{remaining_index = }")
 
         if len(remaining_frame_in_order) >= min(3, self.batch_size):
-            self.stitcher.setPanoConfidenceThresh(0.8)
+            self.stitcher.setPanoConfidenceThresh(1.2)
 
             while len(remaining_frame_in_order) >= self.batch_size:
                 try:
@@ -171,6 +171,9 @@ class RecursiveStitcher:
                     # WARN: sometimes, knnmatch will throw error, the following approach might or might not solve the problem
                     logging.warning(f"Get final with runtime error: {e}, try to remove the last images and try again.")
                     remaining_frame_in_order.pop()
+
+        cv2.imwrite(f"whole_{self.filename}.jpg", remaining_frame_in_order[0])
+        display(remaining_frame_in_order[0], self.filename)
 
         return remaining_frame_in_order
 
@@ -195,6 +198,7 @@ def crop(frame: cv2.typing.MatLike, ratio: float = 1.0) -> cv2.typing.MatLike:
 def main():
     args = prepare_args()
     logging.basicConfig(format=LOG_FORMAT, level=logging.DEBUG)
+    logging.info(f"{args = }")
     stitcher = cv2.Stitcher.create(cv2.STITCHER_SCANS)
     stitcher.setRegistrationResol(10)
 
@@ -226,6 +230,7 @@ def main():
         return
 
     pano = stitched_by_video[0]
+    stitcher = cv2.Stitcher.create(cv2.STITCHER_PANORAMA)
     if len(stitched_by_video) > 1:
         # workaround for Stitcher_ERR_NEED_MORE_IMGS
         while len(stitched_by_video) < 4:
@@ -247,6 +252,7 @@ def main():
     cv2.imwrite(output_name, pano)
     cv2.namedWindow("final", cv2.WINDOW_NORMAL)
     display(pano, "final", 0)
+    logging.info(f"Final output is saved as {output_name}.")
 
 if __name__ == "__main__":
     main()
