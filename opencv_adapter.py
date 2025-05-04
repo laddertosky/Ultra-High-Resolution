@@ -1,0 +1,57 @@
+import logging
+
+import cv2
+import numpy as np
+import stitching
+
+Status_Unknown = 9
+
+class OpenCV_Stitcher:
+    default_settings = {
+        "compensator": "no",
+        "confidence_threshold": 1.2,
+        "try_use_gpu": cv2.cuda.getCudaEnabledDeviceCount() > 0,
+        "finder": "gc_color",
+        "crop": False,
+    }
+
+    panorama_settings = {
+        "estimator": "homography",
+        "wave_correct_kind": "horiz",
+        "matcher_type": "homography",
+        "adjuster": "ray",
+        "warper_type": "spherical",
+    }
+
+    scans_settings = {
+        "estimator": "affine",
+        "wave_correct_kind": "no",
+        "matcher_type": "affine",
+        "adjuster": "affine",
+        "warper_type": "affine",
+    }
+
+    def __init__(self, mode, **kwargs):
+        self.settings = self.default_settings.copy()
+        mode_settings = self.panorama_settings.copy() if mode == cv2.Stitcher_PANORAMA else self.scans_settings.copy()
+        self.settings.update(mode_settings)
+        self.settings.update(kwargs)
+
+        self.stitcher = stitching.Stitcher(**self.settings)
+
+
+    def stitch(self, images) -> tuple[int, cv2.typing.MatLike]:
+        try:
+            pano = self.stitcher.stitch(images)
+            if pano is None:
+                return Status_Unknown, np.zeros_like(images[0])
+            return cv2.Stitcher_OK, pano
+        except Exception as e:
+            logging.warning(f"stitch failed, {e = }")
+            import traceback
+            traceback.print_exc()
+            return Status_Unknown, np.zeros_like(images[0])
+
+    def setPanoConfidenceThresh(self, confidence_threshold):
+        self.stitcher.subsetter.confidence_threshold = confidence_threshold
+        self.stitcher.camera_adjuster = confidence_threshold
