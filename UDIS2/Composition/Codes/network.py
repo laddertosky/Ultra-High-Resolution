@@ -3,13 +3,11 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-
 def build_model(net, warp1_tensor, warp2_tensor, mask1_tensor, mask2_tensor):
-
     out  = net(warp1_tensor, warp2_tensor, mask1_tensor, mask2_tensor)
 
-    learned_mask1 = (mask1_tensor - mask1_tensor*mask2_tensor) + mask1_tensor*mask2_tensor*out
-    learned_mask2 = (mask2_tensor - mask1_tensor*mask2_tensor) + mask1_tensor*mask2_tensor*(1-out)
+    learned_mask1 = mask1_tensor - mask1_tensor*mask2_tensor * (1-out)
+    learned_mask2 = mask2_tensor - mask1_tensor*mask2_tensor * out
     stitched_image = (warp1_tensor+1.) * learned_mask1 + (warp2_tensor+1.)*learned_mask2 - 1.
 
     out_dict = {}
@@ -77,20 +75,19 @@ class Network(nn.Module):
     def __init__(self, nclasses=1):
         super(Network, self).__init__()
 
-
-        self.down1 = DownBlock(3, 32, 1, pool=False)
-        self.down2 = DownBlock(32, 64, 2)
-        self.down3 = DownBlock(64, 128,3)
-        self.down4 = DownBlock(128, 256, 4)
-        self.down5 = DownBlock(256, 512, 5)
-        self.up1 = UpBlock(512, 256, 4)
-        self.up2 = UpBlock(256, 128, 3)
-        self.up3 = UpBlock(128, 64, 2)
-        self.up4 = UpBlock(64, 32, 1)
+        self.down1 = DownBlock(3, 8, 1, pool=False)
+        self.down2 = DownBlock(8, 16, 2)
+        self.down3 = DownBlock(16, 32,3)
+        self.down4 = DownBlock(32, 64, 4)
+        self.down5 = DownBlock(64, 128, 5)
+        self.up1 = UpBlock(128, 64, 4)
+        self.up2 = UpBlock(64, 32, 3)
+        self.up3 = UpBlock(32, 16, 2)
+        self.up4 = UpBlock(16, 8, 1)
 
 
         self.out = nn.Sequential(
-            nn.Conv2d(32, nclasses, kernel_size=1),
+            nn.Conv2d(8, nclasses, kernel_size=1),
             nn.Sigmoid()
         )
 

@@ -1,18 +1,22 @@
-import torch
-import torch.nn as nn
-import utils.torch_DLT as torch_DLT
-import utils.torch_homo_transform as torch_homo_transform
-import utils.torch_tps_transform as torch_tps_transform
+import logging
 import ssl
-import torch.nn.functional as F
+
 import cv2
 import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
 import torchvision.models as models
-
 import torchvision.transforms as T
+
+# FIXME: currently this will break when running test_other.py directly.
+from .utils import torch_DLT, torch_homo_transform, torch_tps_transform
+
 resize_512 = T.Resize((512,512))
 
-import grid_res
+# FIXME: currently this will break when running test_other.py directly.
+from . import grid_res
+
 grid_h = grid_res.GRID_H
 grid_w = grid_res.GRID_W
 
@@ -94,18 +98,27 @@ def get_norm_mesh(mesh, height, width):
 # it seems to do nothing to the performance
 def data_aug(img1, img2):
     # Randomly shift brightness
-    random_brightness = torch.randn(1).uniform_(0.7,1.3).cuda()
+    random_brightness = torch.randn(1).uniform_(0.7,1.3)
+    if torch.cuda.is_available():
+        random_brightness = random_brightness.cuda()
     img1_aug = img1 * random_brightness
-    random_brightness = torch.randn(1).uniform_(0.7,1.3).cuda()
+    random_brightness = torch.randn(1).uniform_(0.7,1.3)
+    if torch.cuda.is_available():
+        random_brightness = random_brightness.cuda()
     img2_aug = img2 * random_brightness
 
     # Randomly shift color
-    white = torch.ones([img1.size()[0], img1.size()[2], img1.size()[3]]).cuda()
-    random_colors = torch.randn(3).uniform_(0.7,1.3).cuda()
+    white = torch.ones([img1.size()[0], img1.size()[2], img1.size()[3]])
+    random_colors = torch.randn(3).uniform_(0.7,1.3)
+    if torch.cuda.is_available():
+        white = white.cuda()
+        random_colors = random_colors.cuda() 
     color_image = torch.stack([white * random_colors[i] for i in range(3)], axis=1)
     img1_aug  *= color_image
 
-    random_colors = torch.randn(3).uniform_(0.7,1.3).cuda()
+    random_colors = torch.randn(3).uniform_(0.7,1.3)
+    if torch.cuda.is_available():
+        random_colors = random_colors.cuda() 
     color_image = torch.stack([white * random_colors[i] for i in range(3)], axis=1)
     img2_aug  *= color_image
 
@@ -232,7 +245,7 @@ def build_new_ft_model(net, input1_tensor, input2_tensor):
     return out_dict
 
 # for train_ft.py
-def get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh):
+def get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh, draw = True):
     batch_size, _, img_h, img_w = input1_tensor.size()
 
     rigid_mesh = torch.stack([rigid_mesh[...,0]*img_w/512, rigid_mesh[...,1]*img_h/512], 3)
@@ -240,23 +253,40 @@ def get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh):
 
     ######################################
     width_max = torch.max(mesh[...,0])
-    width_max = torch.maximum(torch.tensor(img_w).cuda(), width_max)
+    img_w_tensor = torch.tensor(img_w)
+    img_h_tensor = torch.tensor(img_h)
+    zero_tensor = torch.tensor(0)
+
+    if torch.cuda.is_available():
+        img_w_tensor = img_w_tensor.cuda()
+        img_h_tensor = img_h_tensor.cuda()
+        zero_tensor = zero_tensor.cuda()
+
+    width_max = torch.maximum(img_w_tensor, width_max)
     width_min = torch.min(mesh[...,0])
-    width_min = torch.minimum(torch.tensor(0).cuda(), width_min)
+    width_min = torch.minimum(zero_tensor, width_min)
     height_max = torch.max(mesh[...,1])
-    height_max = torch.maximum(torch.tensor(img_h).cuda(), height_max)
+    height_max = torch.maximum(img_h_tensor, height_max)
     height_min = torch.min(mesh[...,1])
-    height_min = torch.minimum(torch.tensor(0).cuda(), height_min)
+    height_min = torch.minimum(zero_tensor, height_min)
 
     out_width = width_max - width_min
     out_height = height_max - height_min
-    print(out_width)
-    print(out_height)
+    logging.debug(f"{out_width = }")
+    logging.debug(f"{out_height = }")
+    if out_height/img_h > 2 or out_width/img_w > 2:
+        # it is not possible to stitch two images to create a output image doubling any side
+        logging.warning(f"Warping with bad output resolution ({out_width.item()} x {out_height.item()}), skip to prevent OOM!")
+        return None
 
-    warp1 = torch.zeros([batch_size, 3, out_height.int(), out_width.int()]).cuda()
+    warp1 = torch.zeros([batch_size, 3, out_height.int(), out_width.int()])
+    if torch.cuda.is_available():
+        warp1 = warp1.cuda()
     warp1[:,:, int(torch.abs(height_min)):int(torch.abs(height_min))+img_h,  int(torch.abs(width_min)):int(torch.abs(width_min))+img_w] = (input1_tensor+1)*127.5
 
-    mask1 = torch.zeros([batch_size, 3, out_height.int(), out_width.int()]).cuda()
+    mask1 = torch.zeros([batch_size, 3, out_height.int(), out_width.int()])
+    if torch.cuda.is_available():
+        mask1 = mask1.cuda()
     mask1[:,:, int(torch.abs(height_min)):int(torch.abs(height_min))+img_h,  int(torch.abs(width_min)):int(torch.abs(width_min))+img_w] = 255
 
     mask = torch.ones_like(input2_tensor)
@@ -272,12 +302,15 @@ def get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh):
     warp2 = stitch_tps_out[:,0:3,:,:]*127.5
     mask2 = stitch_tps_out[:,3:6,:,:]*255
 
-    stitched = warp1*(warp1/(warp1+warp2+1e-6)) + warp2*(warp2/(warp1+warp2+1e-6))
-
-    stitched_mesh = draw_mesh_on_warp(stitched[0].cpu().detach().numpy().transpose(1,2,0), mesh_trans[0].cpu().detach().numpy())
-
     out_dict = {}
-    out_dict.update(warp1 = warp1, mask1 = mask1, warp2 = warp2, mask2 = mask2, stitched = stitched, stitched_mesh = stitched_mesh)
+    out_dict.update(warp1 = warp1, mask1 = mask1, warp2 = warp2, mask2 = mask2)
+
+    if draw:
+        stitched = warp1*(warp1/(warp1+warp2+1e-6)) + warp2*(warp2/(warp1+warp2+1e-6))
+
+        stitched_mesh = draw_mesh_on_warp(stitched[0].detach().numpy().transpose(1,2,0), mesh_trans[0].detach().numpy())
+
+        out_dict.update(stitched_mesh = stitched_mesh, stitched = stitched)
 
     return out_dict
 
@@ -311,13 +344,22 @@ def build_output_model(net, input1_tensor, input2_tensor):
     mesh = ini_mesh + mesh_motion
 
     width_max = torch.max(mesh[...,0])
-    width_max = torch.maximum(torch.tensor(img_w).cuda(), width_max)
+    img_w_tensor = torch.tensor(img_w)
+    img_h_tensor = torch.tensor(img_h)
+    zero_tensor = torch.tensor(0)
+
+    if torch.cuda.is_available():
+        img_w_tensor = img_w_tensor.cuda()
+        img_h_tensor = img_h_tensor.cuda()
+        zero_tensor = zero_tensor.cuda()
+
+    width_max = torch.maximum(img_w_tensor, width_max)
     width_min = torch.min(mesh[...,0])
-    width_min = torch.minimum(torch.tensor(0).cuda(), width_min)
+    width_min = torch.minimum(zero_tensor, width_min)
     height_max = torch.max(mesh[...,1])
-    height_max = torch.maximum(torch.tensor(img_h).cuda(), height_max)
+    height_max = torch.maximum(img_h_tensor, height_max)
     height_min = torch.min(mesh[...,1])
-    height_min = torch.minimum(torch.tensor(0).cuda(), height_min)
+    height_min = torch.minimum(zero_tensor, height_min)
 
     out_width = width_max - width_min
     out_height = height_max - height_min
@@ -347,7 +389,8 @@ def build_output_model(net, input1_tensor, input2_tensor):
 
     homo_output = torch_homo_transform.transformer(torch.cat((input1_tensor+1, mask), 1), I_mat, (out_height.int(), out_width.int()))
 
-    torch.cuda.empty_cache()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
     # get warped img2
     mesh_trans = torch.stack([mesh[...,0]-width_min, mesh[...,1]-height_min], 3)
     norm_rigid_mesh = get_norm_mesh(rigid_mesh, img_h, img_w)
@@ -445,29 +488,29 @@ class Network(nn.Module):
                 m.bias.data.zero_()
 
         ssl._create_default_https_context = ssl._create_unverified_context
-        resnet50_model = models.resnet.resnet50(pretrained=True)
+        # resnet50_model = models.resnet.resnet50(pretrained=True)
+        resnet_model = models.resnet.resnet18(weights="DEFAULT") #models.resnet.resnet18(pretrained=True)
 
         if torch.cuda.is_available():
-            resnet50_model = resnet50_model.cuda()
-        self.feature_extractor_stage1, self.feature_extractor_stage2 = self.get_res50_FeatureMap(resnet50_model)
+            resnet_model = resnet_model.cuda()
+        self.feature_extractor_stage1, self.feature_extractor_stage2 = self.get_res_FeatureMap(resnet_model)
         #-----------------------------------------
 
-    def get_res50_FeatureMap(self, resnet50_model):
-
+    def get_res_FeatureMap(self, resnet_model):
         layers_list = []
 
-        layers_list.append(resnet50_model.conv1)
-        layers_list.append(resnet50_model.bn1)
-        layers_list.append(resnet50_model.relu)
-        layers_list.append(resnet50_model.maxpool)
-        layers_list.append(resnet50_model.layer1)
-        layers_list.append(resnet50_model.layer2)
+        layers_list.append(resnet_model.conv1)
+        layers_list.append(resnet_model.bn1)
+        layers_list.append(resnet_model.relu)
+        layers_list.append(resnet_model.maxpool)
+        layers_list.append(resnet_model.layer1)
+        layers_list.append(resnet_model.layer2)
 
         feature_extractor_stage1 = nn.Sequential(*layers_list)
 
-        feature_extractor_stage2 = nn.Sequential(resnet50_model.layer3)
+        feature_extractor_stage2 = nn.Sequential(resnet_model.layer3)
 
-        #layers_list.append(resnet50_model.layer3)
+        #layers_list.append(resnet_model.layer3)
 
         return feature_extractor_stage1, feature_extractor_stage2
 

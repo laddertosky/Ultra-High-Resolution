@@ -1,5 +1,5 @@
-import torch
 import numpy as np
+import torch
 
 # transforming an image (U) from target (control points) to source (control points)
 # all the points should be normalized from -1 ~1
@@ -107,10 +107,10 @@ def transformer(U, source, target, out_size):
         num_batch = source.size()[0]
         px = torch.unsqueeze(source[:,:,0], 2)  # [bn, pn, 1]
         py = torch.unsqueeze(source[:,:,1], 2)  # [bn, pn, 1]
-        if torch.cuda.is_available():
-            px = px.cuda()
-            py = py.cuda()
-        d2 = torch.square(x_t_flat - px) + torch.square(y_t_flat - py)
+
+        d2 = torch.square(x_t_flat - px) # split two terms to save GPU VRAM usage
+        d2 += torch.square(y_t_flat - py) # in-place operator 
+
         r = d2 * torch.log(d2 + 1e-6) # [bn, pn, h*w]
         x_t_flat_g = x_t_flat.expand(num_batch, -1, -1)  # [bn, 1, h*w]
         y_t_flat_g = y_t_flat.expand(num_batch, -1, -1)  # [bn, 1, h*w]

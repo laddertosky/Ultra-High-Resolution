@@ -2,3 +2,9 @@ __pycache__
 
 # the provided dataset from TA
 video_data
+
+# ignore model
+**/model/*.pth*
+
+*.mp4
+*.jpg
