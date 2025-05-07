@@ -8,7 +8,7 @@ Status_Unknown = 9
 
 class OpenCV_Stitcher:
     default_settings = {
-        "compensator": "no",
+        "compensator": "gain_blocks",
         "confidence_threshold": 1.2,
         "try_use_gpu": cv2.cuda.getCudaEnabledDeviceCount() > 0,
         "finder": "gc_color",
@@ -55,3 +55,13 @@ class OpenCV_Stitcher:
     def setPanoConfidenceThresh(self, confidence_threshold):
         self.stitcher.subsetter.confidence_threshold = confidence_threshold
         self.stitcher.camera_adjuster = confidence_threshold
+
+class MaskedStitcher(stitching.Stitcher):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def estimate_exposure_errors(self, corners, imgs, masks):
+        # Prevent the sharp edges from previous stitched images impact the exposure compensator
+        for index in range(len(imgs)):
+            masks[index][imgs[index][:,:,0] == 0] = 0
+        super().estimate_exposure_errors(corners, imgs, masks)
