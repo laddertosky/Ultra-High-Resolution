@@ -29,7 +29,7 @@ def prepare_args():
         type=int
     )
     parser.add_argument(
-        "-b", "--batch_size", action="store", default=8,
+        "-b", "--batch_size", action="store", default=20,
         help="batch size in each stiching process",
         type=int
     )
@@ -47,7 +47,7 @@ def main():
     stitcher = OpenCV_Stitcher(cv2.STITCHER_SCANS)
 
     stitched_by_video = []
-    for filename in glob.iglob("*.mp4", root_dir=args.directory, recursive=False):
+    for filename in os.listdir(args.directory):
         video_path = os.path.join(args.directory, filename)
         capture = cv2.VideoCapture(video_path)
         logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
