@@ -48,6 +48,9 @@ def main():
 
     stitched_by_video = []
     for filename in os.listdir(args.directory):
+        if not filename.endswith(".mp4"):
+            continue
+
         video_path = os.path.join(args.directory, filename)
         capture = cv2.VideoCapture(video_path)
         logging.info(f"Resolution of {video_path} is {int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))} x {int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))}.")
