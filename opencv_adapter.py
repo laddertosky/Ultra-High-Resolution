@@ -14,7 +14,7 @@ class OpenCV_Stitcher:
         "try_use_gpu": cv2.cuda.getCudaEnabledDeviceCount() > 0,
         "finder": "gc_color",
         "crop": False,
-        "blend_strength": 10,
+        "blend_strength": 5,
     }
 
     panorama_settings = {
