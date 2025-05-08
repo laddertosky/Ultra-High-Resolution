@@ -29,7 +29,7 @@ def prepare_args():
         type=int
     )
     parser.add_argument(
-        "-b", "--batch_size", action="store", default=8,
+        "-b", "--batch_size", action="store", default=3,
         help="batch size in each stiching process",
         type=int
     )
@@ -82,6 +82,7 @@ def main():
             stitched_by_video.append(stitched_by_video[-1])
 
         try:
+            logging.info(f"Start stitching for final result with : {len(stitched_by_video)}")
             status, pano = stitcher.stitch(stitched_by_video)
             if status != cv2.Stitcher_OK:
                 logging.warning(f"Stitching failed for the final. {status = }")

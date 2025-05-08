@@ -3,12 +3,13 @@ import logging
 import cv2
 import numpy as np
 import stitching
+from stitching.stitching_error import StitchingError
 
 Status_Unknown = 9
 
 class OpenCV_Stitcher:
     default_settings = {
-        "compensator": "no",
+        "compensator": "gain_blocks",
         "confidence_threshold": 1.2,
         "try_use_gpu": cv2.cuda.getCudaEnabledDeviceCount() > 0,
         "finder": "gc_color",
@@ -37,8 +38,7 @@ class OpenCV_Stitcher:
         self.settings.update(mode_settings)
         self.settings.update(kwargs)
 
-        self.stitcher = stitching.Stitcher(**self.settings)
-
+        self.stitcher = MaskedStitcher(**self.settings)
 
     def stitch(self, images) -> tuple[int, cv2.typing.MatLike]:
         try:
@@ -46,6 +46,17 @@ class OpenCV_Stitcher:
             if pano is None:
                 return Status_Unknown, np.zeros_like(images[0])
             return cv2.Stitcher_OK, pano
+        except StitchingError as e:
+            if e.__str__().startswith("No match exceeds the given confidence threshold."):
+                return cv2.Stitcher_ERR_NEED_MORE_IMGS, np.zeros_like(images[0])
+            elif e.__str__().startswith("Homography estimation failed."):
+                return cv2.Stitcher_ERR_HOMOGRAPHY_EST_FAIL, np.zeros_like(images[0])
+            elif e.__str__().startswith("Camera parameters adjusting failed."):
+                return cv2.Stitcher_ERR_HOMOGRAPHY_EST_FAIL, np.zeros_like(images[0])
+            else:
+                logging.warning(f"stitch failed, {e = }")
+                return Status_Unknown, np.zeros_like(images[0])
+
         except Exception as e:
             logging.warning(f"stitch failed, {e = }")
             import traceback
@@ -55,3 +66,13 @@ class OpenCV_Stitcher:
     def setPanoConfidenceThresh(self, confidence_threshold):
         self.stitcher.subsetter.confidence_threshold = confidence_threshold
         self.stitcher.camera_adjuster = confidence_threshold
+
+class MaskedStitcher(stitching.Stitcher):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def estimate_exposure_errors(self, corners, imgs, masks):
+        # Prevent the sharp edges from previous stitched images impact the exposure compensator
+        for index in range(len(imgs)):
+            masks[index][imgs[index][:,:,0] == 0] = 0
+        super().estimate_exposure_errors(corners, imgs, masks)
