@@ -29,7 +29,7 @@ def prepare_args():
         type=int
     )
     parser.add_argument(
-        "-b", "--batch_size", action="store", default=3,
+        "-b", "--batch_size", action="store", default=8,
         help="batch size in each stiching process",
         type=int
     )
